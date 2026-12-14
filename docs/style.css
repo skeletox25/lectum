@@ -86,6 +86,16 @@ dialog p{margin-top:9px;color:var(--muted)}
 #entries small{display:block;margin-top:3px;color:var(--muted)}
 #forget{margin-top:20px;color:var(--green)}
 #cancel{margin-top:18px;padding:8px 14px;border-radius:9px;background:var(--light);color:var(--green)}
+#engine label{display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:14px;font-weight:600}
+#mode{max-width:76%;font:500 13px Inter,sans-serif;padding:8px;color:var(--green);border:1px solid var(--line);border-radius:9px;background:var(--pale)}
+#notice{display:block;color:var(--muted);margin-top:6px}
+#tabs:has(#examplesTab:not([hidden])) svg{display:none}
+#tabs:has(#examplesTab:not([hidden])) button{font-size:13px;padding-inline:0}
+@media(max-width:1100px){#tabs:has(#examplesTab:not([hidden])){display:grid;grid-template-columns:1fr 1fr}}
+#content h3{font-size:17px;color:var(--green);margin:6px 0 10px}
+#content pre{background:var(--wash);padding:14px;overflow:auto;border-radius:12px;font-size:14px;line-height:1.55}
+#content p{white-space:pre-line}
+#content .details{margin:8px 0 20px;font-size:14px}
 #error,#count.over{color:#b64737}
 .dark #error,.dark #count.over{color:#ffb098}
 #error{font-size:14px;margin-top:-9px}

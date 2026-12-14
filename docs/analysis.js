@@ -1,8 +1,10 @@
+import {separateCode,isCode} from './technical.js';
 const mathBlock = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\((.+?)\\\)|\$([^$\n]+?)\$/g;
 const equation = /[=≈≡≠≤≥∝<>]/u;
 const normal = text => text.replace(/\s+/g,' ').trim();
 
 export function formulasIn(text) {
+  text=text.split('\n').filter(line=>!isCode(line)).join('\n');
   const results = new Map();
   function add(value, latex=false) {
     const formula = normal(value).replace(/[.,;:!?]+$/,'').trim();
@@ -16,12 +18,12 @@ export function formulasIn(text) {
   for (const line of plain.split(/\n|;|[.,](?=\s)|[:!?](?!=)|\s+[—–]\s+/)) {
     if (!equation.test(line)) continue;
     // Strip prose around an inline expression, keeping short variables and units.
-    const fragments = line.split(/(?:[А-Яа-яЁё]{2,}|[A-Za-z]{5,})(?=\s|$)/u);
+    const fragments = line.split(/(?:[А-Яа-яЁё]{2,})(?=\s|$)/u);
     for (const fragment of fragments) {
       const value = fragment.trim().replace(/^[-–—•]\s*/, '').replace(/^[аив]\s+(?=[a-zα-ω])/iu,'');
       if (!equation.test(value) || !/\S\s*[=≈≡≠≤≥∝<>]\s*\S/u.test(value)) continue;
       if (/https?:|www\.|@/.test(value)) continue;
-      add(value, /\\[a-z]+|[_^]\{/.test(value));
+      add(value, /\\[a-z]+|[_^]/.test(value));
     }
   }
   return [...results.values()];
@@ -46,6 +48,8 @@ export function definitionIn(sentence) {
 }
 
 export function parse(text) {
+  const {prose,examples}=separateCode(text);
+  text=prose;
   const formulas = formulasIn(text);
   const sentences = [];
   const definitions = [];
@@ -65,8 +69,7 @@ export function parse(text) {
       sentences.push({value,definition:!!definition});
     }
   }
-  if (!sentences.length && text.trim()) sentences.push({value:text.trim(),definition:false});
-  return {sentences, formulas, definitions};
+  return {sentences, formulas, definitions,examples};
 }
 
 export function dot(a,b) {

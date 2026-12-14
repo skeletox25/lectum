@@ -1,4 +1,5 @@
 import katex from './vendor/katex.mjs';
+import {lectureParts,combine,isCode} from './technical.js';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -42,6 +43,7 @@ function renderLatex(value) {
 }
 function escape(text) { return text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'); }
 function render() {
+  $('#examplesTab').hidden=!result?.examples?.length;
   $('#busy').hidden = true;
   $('#copy').disabled = !result || !sections()[active].length;
   $('#save').disabled = !result;
@@ -49,20 +51,29 @@ function render() {
   if (!result) {
     $('#placeholder').hidden = false;
     $('#content').hidden = $('#meta').hidden = true;
-    $('#placeholder h3').textContent = ['Здесь появится ваш конспект','Здесь появятся формулы','Здесь появятся определения'][active];
+    $('#placeholder h3').textContent = ['Здесь появится ваш конспект','Здесь появятся определения','Здесь появятся формулы'][active];
     return;
   }
   $('#busy').hidden = true; $('#placeholder').hidden = true; $('#content').hidden = false; $('#meta').hidden = false;
   if (active === 0) {
-    $('#content').innerHTML = result.summary.map((s,i)=>`<p><strong>${i+1}.</strong> ${escape(s)}</p>`).join('');
+    if(result.cloud) {
+      $('#content').innerHTML='<h3>Краткое содержание</h3>'+result.summary.map(s=>`<p>${escape(s)}</p>`).join('')+result.topics.map(t=>`<h3>${escape(t.title)}</h3><p>${escape(t.text)}</p>`).join('');
+      $('#meta').textContent='DeepSeek V4.1 Flash · Yandex AI Studio';
+      return;
+    }
+    $('#content').innerHTML = result.summary.map(s=>`<p>${escape(s)}</p>`).join('');
     $('#meta').textContent = `Предложений в конспекте — ${result.summary.length} из ${result.total} · RuBERT-tiny2`;
     if (result.tokens) $('#meta').textContent+=` · Токенов обработано — ${result.tokens.toLocaleString('ru-RU')}`;
-  } else if (active === 1) {
-    $('#content').innerHTML = result.formulas.length ? result.formulas.map(({formula,latex,key})=>`<div class="formula">${key?'<small>В конспекте</small>':''}${latex ? renderLatex(formula) : escape(formula)}</div>`).join('') : '<div class="empty"><p>Формулы не найдены. Проверьте, сохранились ли знаки равенства или разметка LaTeX.</p></div>';
+    if(!result.total) $('#meta').textContent='Локальный разбор материала';
+  } else if (active === 2) {
+    $('#content').innerHTML = result.formulas.length ? result.formulas.map(({formula,latex,key,symbols,meaning})=>`<div class="formula">${key?'<small>В конспекте</small>':''}${latex ? renderLatex(formula) : escape(formula)}</div>`+(symbols?`<p class="details"><strong>Обозначения</strong> ${escape(symbols)}<br><strong>Смысл и применение</strong> ${escape(meaning)}</p>`:'')).join('') : '<div class="empty"><p>Формулы не найдены. Проверьте, сохранились ли знаки равенства или разметка LaTeX.</p></div>';
     $('#meta').textContent = `Найдено формул: ${result.formulas.length}`;
-  } else {
-    $('#content').innerHTML = result.definitions.length ? result.definitions.map(({term,text})=>`<p>${escape(text).replace(escape(term),()=>`<strong>${escape(term)}</strong>`)}</p>`).join('') : '<div class="empty"><p>Определения не найдены. Проверьте, что в тексте есть конструкции «это», «называется» или «понимают».</p></div>';
+  } else if(active===1) {
+    $('#content').innerHTML = result.definitions.length ? result.definitions.map(({term,text})=>`<p><strong>${escape(term)}</strong>${escape(text.startsWith(term)?text.slice(term.length):' — '+text)}</p>`).join('') : '<div class="empty"><p>Определения не найдены.</p></div>';
     $('#meta').textContent = `Найдено определений: ${result.definitions.length}`;
+  } else {
+    $('#content').innerHTML=result.examples.map(e=>`<h3>${escape(e.title)}</h3>${e.code?`<pre><code>${escape(e.code)}</code></pre>`:''}<p>${escape(e.text)}</p>`).join('');
+    $('#meta').textContent=`Примеры и алгоритмы · ${result.examples.length}`;
   }
 }
 let historyList = [];
@@ -86,7 +97,9 @@ async function readPdf(file) {
       setBusy(`Читаем страницу ${i} из ${doc.numPages}…`);
       const page = await doc.getPage(i);
       const content = await page.getTextContent();
-      const text=content.items.map(item=>item.str).join(' ');
+      const lines=content.items.map(item=>(item.str||'')+(item.hasEOL?'\n':' ')).join('').split('\n');
+      const text=lines.map((line,i)=>line.trimEnd()+
+        (isCode(line)||isCode(lines[i+1]||'')||/[.!?:;{}]$/.test(line.trim())?'\n':' ')).join('');
       pages.push(text);
       size+=text.length;
       page.cleanup();
@@ -126,6 +139,7 @@ async function openFile(file) {
 }
 
 function lock(busy) {
+  $('#mode').disabled=busy;
   $('#cancel').hidden=true;
   for (const b of $$('#source button, #history, #tabs button')) b.disabled=busy;
   $('#lecture').readOnly=busy;
@@ -133,7 +147,10 @@ function lock(busy) {
   else render();
 }
 function sections() {
-  return [result.summary,result.formulas.map(f=>f.formula),result.definitions.map(d=>d.text)];
+  const summary=[...result.summary,...(result.topics||[]).map(t=>t.title+'\n'+t.text)];
+  const rows=[summary,result.definitions.map(d=>d.text.startsWith(d.term)?d.text:d.term+' — '+d.text),result.formulas.map(f=>[f.formula,f.symbols,f.meaning].filter(Boolean).join('\n'))];
+  if(result.examples?.length) rows.push(result.examples.map(e=>[e.title,e.code,e.text].filter(Boolean).join('\n')));
+  return rows;
 }
 function tab(index) {
   active=index;
@@ -157,7 +174,7 @@ $('#example').addEventListener('click',()=>{ replaceText(sample); $('#lecture').
 $$('#levels button').forEach((button,i)=>button.onclick=()=>{
   if (level===i) return;
   chooseLevel(i);
-  if(result) analyze();
+  if(result && !cloudMode()) analyze();
 });
 $$('#tabs button').forEach((button,i)=>button.onclick=()=>tab(i));
 $('#upload').addEventListener('click',()=>$('#file').click());
@@ -172,13 +189,63 @@ function failed(message) {
   setError(message);
   $('#error').scrollIntoView({block:'nearest'});
 }
-function analyze(){
+const cloudMode=()=>$('#mode').value==='cloud';
+let controller;
+function displayMode(){
+  const cloud=cloudMode();
+  $('#notice').textContent=cloud?'Текст будет отправлен в Yandex AI Studio. Возможны списания по тарифу.':'Обработка на устройстве без отправки текста.';
+  $('footer span').innerHTML=icon('lock-keyhole')+(cloud?'Обработка в Yandex AI Studio':'Текст обрабатывается в вашем браузере');
+  $('#model').innerHTML=icon('brain-circuit')+(cloud?'DeepSeek V4.1 Flash':'RuBERT-tiny2');
+}
+if(location.hostname==='127.0.0.1') {
+  fetch('/api/lecture').then(r=>r.json()).then(({ready})=>{
+    $('#engine').hidden=false;
+    if(ready){
+      if(!$('#lecture').value && !$('#run').disabled) $('#mode').value='cloud';
+      displayMode();
+    } else {
+      $('#mode').options[1].disabled=true;
+      $('#notice').textContent='Для DeepSeek добавьте YANDEX_API_KEY в .env и перезапустите Lectum.';
+    }
+  }).catch(()=>{});
+}
+$('#mode').onchange=()=>{displayMode();reset();};
+async function analyze(){
   const text=$('#lecture').value.trim();
   if (!text) { setError('Добавьте текст лекции или нажмите «Пример».'); return; }
   if ($('#lecture').value.length>maxChars) { setError(`Текст превышает ${limit} символов. Разделите лекцию на части.`); return; }
+  const parts=cloudMode()?lectureParts(text):null;
+  if(parts && !confirm(`Отправить текст в Yandex AI Studio для DeepSeek? Запросов — ${parts.length+Number(parts.length>1)}. Возможны списания по вашему тарифу.`)) return;
   setError(''); lock(true); setBusy('Подготавливаем нейросеть…');
   $('#cancel').hidden=false;
   if (matchMedia('(max-width:800px)').matches) $('#output').scrollIntoView({block:'start'});
+  if(parts){
+    controller=new AbortController();
+    const {signal}=controller;
+    const outputs=[];
+    try {
+      for(const part of parts){
+        setBusy(`DeepSeek готовит конспект · часть ${outputs.length+1} из ${parts.length}`);
+        const response=await fetch('/api/lecture',{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({level,text:part})});
+        const data=await response.json();
+        if(data.error){failed(data.error);return;}
+        outputs.push(data.part);
+      }
+      const combined=combine(outputs);
+      if(outputs.length>1){
+        setBusy('Объединяем темы лекции в общий обзор…');
+        const budget=Math.floor(39000/outputs.length);
+        const notes=outputs.map(p=>p.overview.slice(0,budget)).join('\n\n');
+        const response=await fetch('/api/lecture',{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({level,text:notes,synthesis:true})});
+        const data=await response.json();
+        if(data.part) combined.summary=[data.part.overview];
+        else setError('Общий обзор не получен. Показаны краткие содержания отдельных частей.');
+      }
+      result=combined;
+      tab(0); lock(false); saveHistory();
+    } catch {if(!signal.aborted) failed('Не удалось получить конспект. Проверьте, запущен ли сервер Lectum.');}
+    return;
+  }
   const error='Не удалось загрузить модуль анализа. Обновите страницу и проверьте подключение к сайту.';
   try { worker ??= new Worker('./worker.js',{type:'module'}); }
   catch { failed(error); return; }
@@ -195,6 +262,7 @@ function analyze(){
 }
 $('#run').onclick=analyze;
 $('#cancel').onclick=()=>{
+  controller?.abort();
   worker?.terminate();
   worker=undefined;
   lock(false);
@@ -208,7 +276,7 @@ async function copyCurrent() {
 $('#copy').addEventListener('click',copyCurrent);
 $('#save').addEventListener('click',()=>{
   if(!result)return;
-  const text = sections().map((rows,i)=>['КОНСПЕКТ','ФОРМУЛЫ','ОПРЕДЕЛЕНИЯ'][i]+'\n\n'+(rows.join('\n')||'Не найдены')).join('\n\n');
+  const text = sections().map((rows,i)=>['КОНСПЕКТ','ОПРЕДЕЛЕНИЯ','ФОРМУЛЫ','ПРИМЕРЫ И КОД'][i]+'\n\n'+(rows.join('\n\n')||'Не найдены')).join('\n\n');
   const link=document.createElement('a'); link.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'})); link.download='lectum-конспект.txt'; link.click(); URL.revokeObjectURL(link.href);
 });
 $('#theme').onclick=()=>{
@@ -242,5 +310,5 @@ $('#forget').onclick=()=>{
   $('#entries').innerHTML='<p>История пуста.</p>';
   $('#forget').hidden=true;
 };
-$('#model').addEventListener('click',()=>showToast('Локальная нейросеть RuBERT-tiny2 · 312 признаков'));
+$('#model').addEventListener('click',()=>info.showModal());
 updateCount();

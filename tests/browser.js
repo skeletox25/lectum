@@ -16,6 +16,7 @@ try {
   page.on('request',req=>{ if(!req.url().startsWith(base) && /^https?:/.test(req.url())) errors.push(req.url()); });
   page.on('response',res=>{if(res.status()>=400) errors.push(res.url());});
   page.setDefaultTimeout(10000);
+  await page.route('**/api/lecture',route=>route.fulfill({json:{ready:false}}));
   await page.goto(base);
   await page.evaluate(()=>document.fonts.ready);
   const snapshot=name=>page.screenshot({path:`.cache/${name}.png`,fullPage:true});
@@ -40,13 +41,13 @@ try {
   await click('#levels button:last-child');
   await waitResult();
   assert.ok((await page.locator('#content p').count())>n);
-  await click('#tabs button:nth-child(2)');
+  await click('#tabs button:nth-child(3)');
   assert.equal(await page.locator('.formula').count(),7);
-  await click('#tabs button:last-child');
+  await click('#tabs button:nth-child(2)');
   assert.equal(await page.locator('#content strong').count(),2);
   const download=page.waitForEvent('download');
   await click('#save');
-  assert.match(await readFile(await (await download).path(),'utf8'),/ФОРМУЛЫ[\s\S]*Критическая точка/);
+  assert.match(await readFile(await (await download).path(),'utf8'),/Критическая точка[\s\S]*ФОРМУЛЫ/);
   await page.reload();
   await click('#history');
   await click('#entries button:first-child');
@@ -76,7 +77,7 @@ try {
   assert.match(await page.inputValue('#lecture'),/векторная/);
   await click('#run');
   await waitResult();
-  await click('#tabs button:nth-child(2)');
+  await click('#tabs button:nth-child(3)');
   await page.waitForSelector('.formula .katex');
   const pptx = zipSync({
     'ppt/presentation.xml':Buffer.from('<p:presentation xmlns:p="urn:p" xmlns:r="urn:r"><p:sldIdLst><p:sldId id="1" r:id="r2"/><p:sldId id="2" r:id="r1"/></p:sldIdLst></p:presentation>'),
@@ -99,10 +100,43 @@ try {
   await waitResult();
   console.log(await text('#meta'));
   assert.ok(Number((await text('#meta')).split('—').at(-1).replace(/\s/g,''))>50000);
-  await click('#tabs button:nth-child(2)');
+  await click('#tabs button:nth-child(3)');
   assert.match(await text('#content'),/ρ=m\/V/);
-  await click('#tabs button:last-child');
+  await click('#tabs button:nth-child(2)');
   assert.match(await text('#content'),/Плотность/);
+  const mixed='int n = 0;\nОбъём шара зависит от радиуса.\n$V=\\frac{4}{3}\\pi r^3$';
+  await page.fill('#lecture',mixed);
+  await click('#run');
+  await waitResult();
+  await click('#tabs button:nth-child(3)');
+  assert.equal(await page.locator('.formula').count(),1);
+  await click('#examplesTab');
+  assert.equal(await text('#content code'),'int n = 0;');
+  const part={overview:'Объём зависит от радиуса.',topics:[{title:'Геометрия',text:'Объём пропорционален кубу радиуса.'}],definitions:[],formulas:[{formula:'V=4πr³/3',symbols:'r — радиус шара.',meaning:'Вычисление объёма шара.'}],examples:[{title:'Пример',code:'int n = 0;',text:'Создаётся целочисленная переменная.'}]};
+  await page.route('**/api/lecture',route=>route.fulfill({json:route.request().method()==='GET'?{ready:true}:{part}}));
+  await page.reload();
+  await page.waitForSelector('#mode:visible');
+  await page.fill('#lecture',mixed);
+  page.once('dialog',dialog=>dialog.accept());
+  await click('#run');
+  await waitResult();
+  assert.match(await text('#content'),/Геометрия/);
+  await click('#tabs button:nth-child(3)');
+  assert.match(await text('#content'),/радиус шара/);
+  await click('#examplesTab');
+  assert.match(await text('#content'),/целочисленная/);
+  let requests=0;
+  await page.route('**/api/lecture',route=>{
+    requests++;
+    const body=route.request().postDataJSON();
+    return route.fulfill({json:{part:body.synthesis?{...part,overview:'Общий обзор лекции.'}:part}});
+  });
+  await page.fill('#lecture','Геометрия шара. '.repeat(3000));
+  page.once('dialog',dialog=>dialog.accept());
+  await click('#run');
+  await waitResult();
+  assert.equal(requests,3);
+  assert.match(await text('#content'),/Общий обзор лекции/);
   assert.deepEqual(errors,[]);
   console.log('Browser tests passed');
 } finally {
