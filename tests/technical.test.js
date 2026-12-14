@@ -1,6 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {complete} from '../deepseek.js';
+import {complete,decode} from '../deepseek.js';
+test('Пропущенные разделы и одиночные слеши LaTeX',()=>{
+  const data=decode(String.raw`{"overview":"Среднее.","formulas":[{"formula":"\bar{x}=\frac{S}{n}","symbols":{"n":"число элементов"},"meaning":"Среднее."}]}`);
+  assert.equal(data.formulas[0].formula,String.raw`\bar{x}=\frac{S}{n}`);
+  assert.match(data.formulas[0].symbols,/число элементов/);
+  assert.deepEqual(data.examples,[]);
+});
+test('Лимит и повреждённый JSON сообщаются отдельно',async()=>{
+  for (const [finish_reason,pattern] of [['length',/лимита/],['stop',/JSON/]]) {
+    const reply=await complete('mock','folder','тест',1,new AbortController().signal,async()=>Response.json({choices:[{finish_reason,message:{content:'{"overview":'}}]}));
+    assert.match(reply.error,pattern);
+    assert.equal(reply.split,true);
+  }
+});
 import {parse} from '../docs/analysis.js';
 import {lectureParts} from '../docs/technical.js';
 

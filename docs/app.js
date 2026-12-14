@@ -169,6 +169,7 @@ function tab(index) {
   render();
 }
 function reset() {
+  resume=null;
   result=null;
   updateCount();
   setError('');
@@ -202,6 +203,14 @@ function failed(message) {
 }
 const cloudMode=()=>$('#mode').value==='cloud';
 let controller;
+let resume=null;
+function showDraft(job) {
+  if(job.outputs.length){
+    result=combine(job.outputs);
+    tab(0);
+    $('#meta').textContent=`Черновик · готово частей ${job.outputs.length} из ${job.parts.length}`;
+  }
+}
 function displayMode(){
   const cloud=cloudMode();
   $('#notice').textContent=cloud?'Текст будет отправлен в Yandex AI Studio. Возможны списания по тарифу.':'Обработка на устройстве без отправки текста.';
@@ -225,36 +234,56 @@ async function analyze(){
   const text=$('#lecture').value.trim();
   if (!text) { setError('Добавьте текст лекции или нажмите «Пример».'); return; }
   if ($('#lecture').value.length>maxChars) { setError(`Текст превышает ${limit} символов. Разделите лекцию на части.`); return; }
-  const parts=cloudMode()?lectureParts(text):null;
-  if(parts && !confirm(`Отправить текст в Yandex AI Studio для DeepSeek? Запросов — ${parts.length+Number(parts.length>1)}. Возможны списания по вашему тарифу.`)) return;
+  const job=cloudMode()?(resume?.text===text && resume.level===level ? resume : {text,level,parts:lectureParts(text),outputs:[]}):null;
+  if(job){
+    const remaining=job.parts.length-job.outputs.length+Number(job.parts.length>1);
+    const start=job.outputs.length?`Продолжить с части ${job.outputs.length+1}? Готовые части сохранены.`:'Отправить текст в Yandex AI Studio для DeepSeek?';
+    if(!confirm(`${start} Запросов — ${remaining}. Возможны списания по вашему тарифу.`)) return;
+  }
   setError(''); lock(true); setBusy('Подготавливаем нейросеть…');
   $('#cancel').hidden=false;
   if (matchMedia('(max-width:800px)').matches) $('#output').scrollIntoView({block:'start'});
-  if(parts){
+  if(job){
+    resume=job;
+    const {parts,outputs}=job;
     controller=new AbortController();
     const {signal}=controller;
-    const outputs=[];
     try {
-      for(const part of parts){
+      while(outputs.length<parts.length){
+        const part=parts[outputs.length];
         setBusy(`DeepSeek готовит конспект · часть ${outputs.length+1} из ${parts.length}`);
         const response=await fetch('/api/lecture',{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({level,text:part})});
         const data=await response.json();
-        if(data.error){failed(data.error);return;}
+        if(data.error){
+          const index=outputs.length;
+          const smaller=data.split && part.length>2400 ? lectureParts(part,Math.ceil(part.length*.58)).filter(s=>s.trim()) : [];
+          if(smaller.length>1) parts.splice(index,1,...smaller);
+          const hint=smaller.length>1?'Для повтора эта часть разделена на меньшие фрагменты. ':'';
+          failed(`Часть ${index+1}. ${data.error} ${hint}Нажмите «Создать конспект», чтобы продолжить в этой вкладке.`);
+          showDraft(job);
+          return;
+        }
         outputs.push(data.part);
       }
       const combined=combine(outputs);
       if(outputs.length>1){
         setBusy('Объединяем темы лекции в общий обзор…');
-        const budget=Math.floor(39000/outputs.length);
+        const budget=Math.floor(40000/outputs.length)-2;
         const notes=outputs.map(p=>p.overview.slice(0,budget)).join('\n\n');
-        const response=await fetch('/api/lecture',{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({level,text:notes,synthesis:true})});
-        const data=await response.json();
-        if(data.part) combined.summary=[data.part.overview];
-        else setError('Общий обзор не получен. Показаны краткие содержания отдельных частей.');
+        try {
+          const response=await fetch('/api/lecture',{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({level,text:notes,synthesis:true})});
+          const data=await response.json();
+          if(!data.part) throw Error();
+          combined.summary=[data.part.overview];
+        } catch {
+          if(signal.aborted) return;
+          setError('Общий обзор не получен. Показаны краткие содержания отдельных частей.');
+        }
       }
+      resume=null;
       result=combined;
       tab(0); lock(false); saveHistory();
-    } catch {if(!signal.aborted) failed('Не удалось получить конспект. Проверьте, запущен ли сервер Lectum.');}
+    } catch {if(!signal.aborted) {failed('Связь прервалась. Нажмите «Создать конспект», чтобы продолжить.');showDraft(job);}}
     return;
   }
   const error='Не удалось загрузить модуль анализа. Обновите страницу и проверьте подключение к сайту.';
@@ -277,6 +306,7 @@ $('#cancel').onclick=()=>{
   worker?.terminate();
   worker=undefined;
   lock(false);
+  if(resume) showDraft(resume);
   showToast('Анализ остановлен');
 };
 async function copyCurrent() {

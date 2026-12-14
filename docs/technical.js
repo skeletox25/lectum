@@ -46,15 +46,16 @@ export function separateCode(text) {
   return {examples,prose:prose.join('\n')};
 }
 
-export function lectureParts(text) {
+export function lectureParts(text,limit=12000) {
   const parts=[];
-  while(text.length>40000) {
+  while(text.length>limit) {
     let end=0;
     for(const boundary of ['\n\n','\n','. ',' ']) {
-      end=text.lastIndexOf(boundary,39998)+boundary.length;
-      if(end>24000) break;
+      end=text.lastIndexOf(boundary,limit-boundary.length)+boundary.length;
+      if(end>limit*.7) break;
     }
-    if(end<=24000) end=40000;
+    if(end<=limit*.7) end=limit;
+    if(/[\uD800-\uDBFF]/.test(text[end-1])) end--;
     parts.push(text.slice(0,end));
     text=text.slice(end);
   }
