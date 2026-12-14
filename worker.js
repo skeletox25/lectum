@@ -15,6 +15,12 @@ onmessage = async ({data:{text,level}}) => {
   try {
     if (text !== last?.text) {
       const parsed = parse(text);
+      if(!parsed.sentences.length) {
+        const {formulas,definitions,examples}=parsed;
+        const summary=[examples.length?'Примеры из лекции вынесены в раздел «Примеры и код».':formulas.length?'Математические выражения собраны в разделе «Формулы».':'Недостаточно полных предложений. Добавьте текст лекции.'];
+        postMessage({result:{summary,formulas,definitions,examples,total:0}});
+        return;
+      }
       last=undefined;
       if (!model) {
         postMessage({status:'Загружаем RuBERT и среду запуска (около 51 МБ)…'});
@@ -35,7 +41,7 @@ onmessage = async ({data:{text,level}}) => {
     }
     const {sentences,vectors,formulas,definitions} = last;
     const summary = summarize(sentences,vectors,level);
-    postMessage({result:{summary,formulas:rankFormulas(formulas,summary),definitions, total:sentences.length,tokens:last.tokens}});
+    postMessage({result:{summary,formulas:rankFormulas(formulas,summary),definitions,examples:last.examples,total:sentences.length,tokens:last.tokens}});
   } catch (error) {
     console.error(error);
     postMessage({error:'Не удалось запустить RuBERT. Попробуйте обновить страницу в актуальной версии Chrome или Edge.'});

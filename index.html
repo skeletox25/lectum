@@ -38,6 +38,7 @@
             <button aria-pressed="false">Краткий</button><button aria-pressed="true">Средний</button><button aria-pressed="false">Подробный</button>
           </div>
         </div>
+        <div id="engine" hidden><label>Модель <select id="mode"><option value="local">RuBERT · локально</option><option value="cloud">DeepSeek · Yandex AI Studio</option></select></label><small id="notice"></small></div>
         <button id="run" class="primary"><i data-icon="sparkles"></i>Создать конспект</button>
         <p id="error" role="alert" hidden></p>
       </section>
@@ -45,8 +46,9 @@
         <div class="heading"><h2><i data-icon="notebook-text"></i>Результат</h2><div class="actions"><button disabled id="copy" aria-label="Скопировать вкладку" title="Скопировать вкладку"><i data-icon="copy"></i></button><button id="save" disabled aria-label="Скачать все разделы в TXT" title="Скачать все разделы в TXT"><i data-icon="download"></i></button></div></div>
         <div id="tabs" role="group" aria-label="Раздел результата">
           <button aria-pressed="true"><i data-icon="align-left"></i>Конспект</button>
-          <button aria-pressed="false"><i data-icon="sigma"></i>Формулы</button>
           <button aria-pressed="false"><i data-icon="book-open"></i>Определения</button>
+          <button aria-pressed="false"><i data-icon="sigma"></i>Формулы</button>
+          <button aria-pressed="false" hidden id="examplesTab">Примеры и код</button>
         </div>
         <div class="empty" id="placeholder">
           <img src="papers.svg" alt="">
@@ -65,7 +67,7 @@
     <p>Длинные лекции обрабатываются по частям. Под конспектом указано количество токенов, которые обработала модель после удаления повторов и фильтрации текста.</p>
     <h3>2. Выберите объём</h3><p>RuBERT-tiny2 превращает предложения в числовые векторы. Алгоритм выбирает близкие к основной теме фразы, снижает приоритет повторов и оставляет исходный порядок. Чем подробнее конспект, тем больше предложений он содержит.</p>
     <h3>3. Проверьте результат</h3><p>Формулы и определения извлекаются из всей лекции по символам и речевым конструкциям. Сложная вёрстка и сканы могут привести к пропускам. Скопируйте нужную вкладку или скачайте все разделы одним файлом.</p>
-    <p class="note">При первом запуске браузер загружает около 51 МБ. Лекция остаётся на устройстве. История хранится до закрытия вкладки.</p>
+    <p class="note">В режиме RuBERT браузер загружает около 51 МБ и обрабатывает текст локально. В режиме DeepSeek из локальной версии Lectum текст отправляется в Yandex AI Studio для составления конспекта по темам, разбора формул и примеров. Запросы тарифицируются по условиям вашего аккаунта. Сверяйте ответы с источником. История сохраняется в этой вкладке.</p>
   </dialog>
   <dialog id="recent"><div class="heading"><h2>История</h2><button aria-label="Закрыть" class="close"><i data-icon="x"></i></button></div>
     <p>Последние 10 конспектов доступны до закрытия вкладки.</p><div id="entries"></div><button id="forget">Очистить историю</button>
