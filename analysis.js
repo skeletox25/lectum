@@ -77,6 +77,17 @@ export function dot(a,b) {
 
 // Maximal marginal relevance: favour central sentences without repeating a single idea.
 export function summarize(sentences, vectors, level) {
+  // Balance coverage across the beginning, middle and end of long lectures.
+  const parts=Math.ceil(sentences.length/400);
+  if (parts>1) {
+    const summary=[];
+    for(let i=0;i<parts;i++) {
+      const first=Math.floor(i*sentences.length/parts);
+      const end=Math.floor((i+1)*sentences.length/parts);
+      summary.push(...summarize(sentences.slice(first,end),vectors.slice(first,end),level));
+    }
+    return summary;
+  }
   const center = new Float32Array(312);
   for (const v of vectors) for (let j=0; j<center.length; j++) center[j] += v[j];
   const length = Math.hypot(...center) || 1;

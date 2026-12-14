@@ -21,20 +21,26 @@ export function tokenizer(source) {
     return pieces;
   }
   return text => {
-    const ids = [vocab.get('[CLS]')];
-    const words = text.normalize('NFC').match(/[\p{L}\p{N}\p{M}]+|[^\s]/gu) || [];
-    for (const word of words) {
+    const ids = [];
+    for (const [word] of text.normalize('NFC').matchAll(/[\p{L}\p{N}\p{M}]+|[^\s]/gu)) {
       ids.push(...split(word));
-      if (ids.length >= 127) break;
     }
-    return [...ids.slice(0,127), vocab.get('[SEP]')];
+    const chunks = [];
+    for (let i=0; i<ids.length; i+=126) {
+      chunks.push([vocab.get('[CLS]'), ...ids.slice(i,i+126), vocab.get('[SEP]')]);
+    }
+    return chunks;
   };
 }
 
 export async function encode(ort, session, tokenize, texts, progress = () => {}) {
-  const vectors = [];
-  for (let offset = 0; offset < texts.length; offset += 12) {
-    const batch = texts.slice(offset,offset+12).map(tokenize);
+  const vectors = texts.map(()=>new Float32Array(312));
+  const chunks = texts.flatMap((text,index)=>tokenize(text).map(row=>({index,row})));
+  const tokens = chunks.reduce((sum,c)=>sum+c.row.length-2,0);
+  // Group similar lengths to keep padding small on long lectures.
+  chunks.sort((a,b)=>a.row.length-b.row.length);
+  for (let offset = 0; offset < chunks.length; offset += 12) {
+    const batch = chunks.slice(offset,offset+12).map(c=>c.row);
     const size = Math.max(...batch.map(row => row.length));
     const shape = [batch.length,size];
     const ids = new BigInt64Array(batch.length * size);
@@ -53,10 +59,16 @@ export async function encode(ort, session, tokenize, texts, progress = () => {})
       const cls = hidden.data.subarray(start,start+312);
       const length = Math.hypot(...cls);
       if (!length || !Number.isFinite(length)) throw Error('Invalid embedding');
-      vectors.push(cls.map(x => x / length));
+      const vector = vectors[chunks[offset+i].index];
+      const weight = (batch[i].length-2)/length;
+      for (let j=0;j<312;j++) vector[j]+=cls[j]*weight;
     }
     hidden.dispose();
-    progress(vectors.length / texts.length);
+    progress((offset+batch.length)/chunks.length,tokens);
+  }
+  for (const vector of vectors) {
+    const norm=Math.hypot(...vector)||1;
+    for (let j=0;j<312;j++) vector[j]/=norm;
   }
   return vectors;
 }

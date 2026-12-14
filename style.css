@@ -85,6 +85,7 @@ dialog p{margin-top:9px;color:var(--muted)}
 #entries button{width:100%;border-bottom:1px solid var(--line);padding:13px 0;display:block;text-align:left;overflow-wrap:anywhere}
 #entries small{display:block;margin-top:3px;color:var(--muted)}
 #forget{margin-top:20px;color:var(--green)}
+#cancel{margin-top:18px;padding:8px 14px;border-radius:9px;background:var(--light);color:var(--green)}
 #error,#count.over{color:#b64737}
 .dark #error,.dark #count.over{color:#ffb098}
 #error{font-size:14px;margin-top:-9px}

@@ -15,10 +15,7 @@ onmessage = async ({data:{text,level}}) => {
   try {
     if (text !== last?.text) {
       const parsed = parse(text);
-      if (parsed.sentences.length > 1200) {
-        postMessage({error:'В лекции больше 1 200 предложений. Разделите её на части.'});
-        return;
-      }
+      last=undefined;
       if (!model) {
         postMessage({status:'Загружаем RuBERT и среду запуска (около 51 МБ)…'});
         tokenize = tokenizer(await (await local('vocab.txt')).text());
@@ -26,13 +23,19 @@ onmessage = async ({data:{text,level}}) => {
         model = await ort.InferenceSession.create(bytes,{executionProviders:['wasm']});
       }
       postMessage({status:'RuBERT анализирует предложения…'});
+      let tokens, percent=-1;
       const vectors = await encode(ort,model,tokenize,parsed.sentences.map(s=>s.value),
-        progress => postMessage({status:`Анализируем лекцию · ${Math.round(progress*100)}%`}));
-      last = {text, ...parsed, vectors};
+        (progress,count) => {
+          tokens=count;
+          const next=Math.round(progress*100);
+          if (next!==percent) postMessage({status:`Анализируем лекцию · ${next}%`});
+          percent=next;
+        });
+      last = {text, ...parsed, vectors,tokens};
     }
     const {sentences,vectors,formulas,definitions} = last;
     const summary = summarize(sentences,vectors,level);
-    postMessage({result:{summary,formulas:rankFormulas(formulas,summary),definitions, total:sentences.length}});
+    postMessage({result:{summary,formulas:rankFormulas(formulas,summary),definitions, total:sentences.length,tokens:last.tokens}});
   } catch (error) {
     console.error(error);
     postMessage({error:'Не удалось запустить RuBERT. Попробуйте обновить страницу в актуальной версии Chrome или Edge.'});
