@@ -113,6 +113,7 @@ try {
   await click('#examplesTab');
   assert.equal(await text('#content code'),'int n = 0;');
   const part={overview:'Объём зависит от радиуса.',topics:[{title:'Геометрия',text:'Объём пропорционален кубу радиуса.'}],definitions:[],formulas:[{formula:'V=4πr³/3',symbols:'r — радиус шара.',meaning:'Вычисление объёма шара.'}],examples:[{title:'Пример',code:'int n = 0;',text:'Создаётся целочисленная переменная.'}]};
+  part.formulas.push({formula:'\\bar{x}=\\frac{1}{n}\\sum_{i=1}^{n}x_i',symbols:'\\bar{x} — среднее, x_i — элемент.',meaning:'Среднее для $n>0$. В коде `x_i`.'});
   await page.route('**/api/lecture',route=>route.fulfill({json:route.request().method()==='GET'?{ready:true}:{part}}));
   await page.reload();
   await page.waitForSelector('#mode:visible');
@@ -123,6 +124,8 @@ try {
   assert.match(await text('#content'),/Геометрия/);
   await click('#tabs button:nth-child(3)');
   assert.match(await text('#content'),/радиус шара/);
+  assert.equal(await page.locator('.details .katex').count(),3);
+  assert.equal(await text('.details code'),'x_i');
   await click('#examplesTab');
   assert.match(await text('#content'),/целочисленная/);
   let requests=0;

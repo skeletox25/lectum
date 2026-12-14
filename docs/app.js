@@ -38,10 +38,21 @@ function chooseLevel(index) {
 function setBusy(message) {
   $('#placeholder').hidden = true; $('#content').hidden = true; $('#meta').hidden = true; $('#busy').hidden = false; $('#progress').textContent = message;
 }
-function renderLatex(value) {
-  try { return katex.renderToString(value,{throwOnError:true,displayMode:true,trust:false,maxSize:10,maxExpand:300}); } catch { return escape(value); }
+function renderLatex(value,displayMode=true) {
+  try { return katex.renderToString(value,{throwOnError:true,displayMode,trust:false,maxSize:10,maxExpand:300}); } catch { return escape(value); }
 }
 function escape(text) { return text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'); }
+function inline(text) {
+  // Match raw text first, then escape prose and code separately from KaTeX output.
+  const tokens=/`([^`\n]+)`|\$([^$\n]+)\$|\\\((.+?)\\\)|(?:\\(?:bar|hat|vec|overline)\{[^{}\n]+\}|\\frac\{[^{}\n]+\}\{[^{}\n]+\}|(?<![\p{L}\d_])[a-zA-Zα-ωΑ-Ω](?=[_^]))(?:[_^](?:\{[^{}\n]+\}|\d+|[a-zA-Zα-ω]))*(?![\p{L}\d_])/gu;
+  let html='',offset=0;
+  for(const m of text.matchAll(tokens)) {
+    html+=escape(text.slice(offset,m.index));
+    html+=m[1]?`<code>${escape(m[1])}</code>`:renderLatex(m[2]||m[3]||m[0],false);
+    offset=m.index+m[0].length;
+  }
+  return html+escape(text.slice(offset));
+}
 function render() {
   $('#examplesTab').hidden=!result?.examples?.length;
   $('#busy').hidden = true;
@@ -57,7 +68,7 @@ function render() {
   $('#busy').hidden = true; $('#placeholder').hidden = true; $('#content').hidden = false; $('#meta').hidden = false;
   if (active === 0) {
     if(result.cloud) {
-      $('#content').innerHTML='<h3>Краткое содержание</h3>'+result.summary.map(s=>`<p>${escape(s)}</p>`).join('')+result.topics.map(t=>`<h3>${escape(t.title)}</h3><p>${escape(t.text)}</p>`).join('');
+      $('#content').innerHTML='<h3>Краткое содержание</h3>'+result.summary.map(s=>`<p>${inline(s)}</p>`).join('')+result.topics.map(t=>`<h3>${inline(t.title)}</h3><p>${inline(t.text)}</p>`).join('');
       $('#meta').textContent='DeepSeek V4.1 Flash · Yandex AI Studio';
       return;
     }
@@ -66,13 +77,13 @@ function render() {
     if (result.tokens) $('#meta').textContent+=` · Токенов обработано — ${result.tokens.toLocaleString('ru-RU')}`;
     if(!result.total) $('#meta').textContent='Локальный разбор материала';
   } else if (active === 2) {
-    $('#content').innerHTML = result.formulas.length ? result.formulas.map(({formula,latex,key,symbols,meaning})=>`<div class="formula">${key?'<small>В конспекте</small>':''}${latex ? renderLatex(formula) : escape(formula)}</div>`+(symbols?`<p class="details"><strong>Обозначения</strong> ${escape(symbols)}<br><strong>Смысл и применение</strong> ${escape(meaning)}</p>`:'')).join('') : '<div class="empty"><p>Формулы не найдены. Проверьте, сохранились ли знаки равенства или разметка LaTeX.</p></div>';
+    $('#content').innerHTML = result.formulas.length ? result.formulas.map(({formula,latex,key,symbols,meaning})=>`<div class="formula">${key?'<small>В конспекте</small>':''}${latex ? renderLatex(formula) : escape(formula)}</div>`+(symbols?`<p class="details"><strong>Обозначения</strong> ${inline(symbols)}<br><strong>Смысл и применение</strong> ${inline(meaning)}</p>`:'')).join('') : '<div class="empty"><p>Формулы не найдены. Проверьте, сохранились ли знаки равенства или разметка LaTeX.</p></div>';
     $('#meta').textContent = `Найдено формул: ${result.formulas.length}`;
   } else if(active===1) {
-    $('#content').innerHTML = result.definitions.length ? result.definitions.map(({term,text})=>`<p><strong>${escape(term)}</strong>${escape(text.startsWith(term)?text.slice(term.length):' — '+text)}</p>`).join('') : '<div class="empty"><p>Определения не найдены.</p></div>';
+    $('#content').innerHTML = result.definitions.length ? result.definitions.map(({term,text})=>`<p><strong>${inline(term)}</strong>${inline(text.startsWith(term)?text.slice(term.length):' — '+text)}</p>`).join('') : '<div class="empty"><p>Определения не найдены.</p></div>';
     $('#meta').textContent = `Найдено определений: ${result.definitions.length}`;
   } else {
-    $('#content').innerHTML=result.examples.map(e=>`<h3>${escape(e.title)}</h3>${e.code?`<pre><code>${escape(e.code)}</code></pre>`:''}<p>${escape(e.text)}</p>`).join('');
+    $('#content').innerHTML=result.examples.map(e=>`<h3>${escape(e.title)}</h3>${e.code?`<pre><code>${escape(e.code)}</code></pre>`:''}<p>${inline(e.text)}</p>`).join('');
     $('#meta').textContent=`Примеры и алгоритмы · ${result.examples.length}`;
   }
 }
