@@ -78,6 +78,31 @@ try {
   await waitResult();
   await click('#tabs button:nth-child(2)');
   await page.waitForSelector('.formula .katex');
+  const pptx = zipSync({
+    'ppt/presentation.xml':Buffer.from('<p:presentation xmlns:p="urn:p" xmlns:r="urn:r"><p:sldIdLst><p:sldId id="1" r:id="r2"/><p:sldId id="2" r:id="r1"/></p:sldIdLst></p:presentation>'),
+    'ppt/_rels/presentation.xml.rels':Buffer.from('<Relationships><Relationship Id="r1" Target="slides/slide1.xml"/><Relationship Id="r2" Target="slides/slide2.xml"/></Relationships>'),
+    'ppt/slides/slide1.xml':Buffer.from('<a:p xmlns:a="urn:a"><a:r><a:t>Давление — это отношение силы к площади.</a:t></a:r><a:br/><a:r><a:t>p=F/S</a:t></a:r></a:p>'),
+    'ppt/slides/slide2.xml':Buffer.from('<a:p xmlns:a="urn:a"><a:r><a:t>Меха</a:t></a:r><a:r><a:t>ника</a:t></a:r></a:p>'),
+    'ppt/media/picture.png':new Uint8Array(11*1024*1024)
+  },{level:0});
+  assert.ok(pptx.length>10*1024*1024);
+  await upload('slides.PPTX',Buffer.from(pptx));
+  assert.equal(await page.inputValue('#lecture'),'Механика\n\nДавление — это отношение силы к площади.\np=F/S');
+  const long=Array.from({length:3500},(_,i)=>`Пример ${i} показывает изменение скорости движения тела в зависимости от времени наблюдения за объектом.`).join('\n')+'\nПлотность — это отношение массы вещества к объёму.\nρ=m/V';
+  await upload('long.txt',Buffer.from(long));
+  assert.ok((await page.inputValue('#lecture')).endsWith('ρ=m/V'));
+  await click('#run');
+  await click('#cancel');
+  assert.ok(await page.isEnabled('#run'));
+  await click('#run');
+  await page.waitForSelector('#meta:visible,#error:visible',{timeout:150000});
+  await waitResult();
+  console.log(await text('#meta'));
+  assert.ok(Number((await text('#meta')).split('—').at(-1).replace(/\s/g,''))>50000);
+  await click('#tabs button:nth-child(2)');
+  assert.match(await text('#content'),/ρ=m\/V/);
+  await click('#tabs button:last-child');
+  assert.match(await text('#content'),/Плотность/);
   assert.deepEqual(errors,[]);
   console.log('Browser tests passed');
 } finally {

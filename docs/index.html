@@ -27,11 +27,11 @@
     <div class="workspace">
       <section id="source">
         <div class="heading"><h2><i data-icon="file-text"></i>Ваша лекция</h2><button id="example"><i data-icon="flask-conical"></i>Пример</button></div>
-        <input hidden type="file" id="file" accept=".pdf,.docx,.txt">
-        <button id="upload"><i data-icon="cloud-upload"></i><span><b>Загрузить файл</b> <span class="drag">или перетащите сюда</span><small>PDF, DOCX, TXT · до 10 МБ</small></span></button>
+        <input hidden type="file" id="file" accept=".pdf,.docx,.pptx,.txt">
+        <button id="upload"><i data-icon="cloud-upload"></i><span><b>Загрузить файл</b> <span class="drag">или перетащите сюда</span><small>PDF, DOCX, PPTX, TXT · до 100 МБ</small></span></button>
         <div class="editor">
           <textarea id="lecture" aria-label="Текст лекции" placeholder="Или вставьте текст лекции сюда…" spellcheck="false"></textarea>
-          <div class="editorbar"><span id="count">0 / 50 000</span><button id="clear" title="Очистить текст" aria-label="Очистить текст"><i data-icon="trash-2"></i></button></div>
+          <div class="editorbar"><span id="count">0 / 1 000 000 символов</span><button id="clear" title="Очистить текст" aria-label="Очистить текст"><i data-icon="trash-2"></i></button></div>
         </div>
         <div class="level"><strong>Объём конспекта</strong>
           <div id="levels" role="group" aria-label="Объём конспекта">
@@ -53,7 +53,7 @@
           <h3>Здесь появится ваш конспект</h3>
           <p>Добавьте лекцию и нажмите<br>«Создать конспект»</p>
         </div>
-        <div hidden class="empty" id="busy"><div class="loader"></div><p id="progress" role="status"></p></div>
+        <div hidden class="empty" id="busy"><div class="loader"></div><p id="progress" role="status"></p><button hidden id="cancel">Остановить анализ</button></div>
         <div hidden id="content"></div>
         <div hidden id="meta"></div>
       </section>
@@ -61,7 +61,8 @@
     <footer><span><i data-icon="lock-keyhole"></i>Текст обрабатывается в вашем браузере</span><button id="model"><i data-icon="brain-circuit"></i>RuBERT-tiny2</button></footer>
   </main>
   <dialog id="info"><div class="heading"><h2>Как это работает?</h2><button aria-label="Закрыть" class="close"><i data-icon="x"></i></button></div>
-    <h3>1. Добавьте лекцию</h3><p>Вставьте текст или загрузите TXT, DOCX либо PDF с выделяемым текстом. Для проверки можно взять готовый пример.</p>
+    <h3>1. Добавьте лекцию</h3><p>Вставьте текст или загрузите TXT, DOCX, PPTX либо PDF до 100 МБ. Допускается до миллиона символов. Из презентаций извлекается текст слайдов в порядке показа. Текст на изображениях нужно распознать отдельно.</p>
+    <p>Длинные лекции обрабатываются по частям. Под конспектом указано количество токенов, которые обработала модель после удаления повторов и фильтрации текста.</p>
     <h3>2. Выберите объём</h3><p>RuBERT-tiny2 превращает предложения в числовые векторы. Алгоритм выбирает близкие к основной теме фразы, снижает приоритет повторов и оставляет исходный порядок. Чем подробнее конспект, тем больше предложений он содержит.</p>
     <h3>3. Проверьте результат</h3><p>Формулы и определения извлекаются из всей лекции по символам и речевым конструкциям. Сложная вёрстка и сканы могут привести к пропускам. Скопируйте нужную вкладку или скачайте все разделы одним файлом.</p>
     <p class="note">При первом запуске браузер загружает около 51 МБ. Лекция остаётся на устройстве. История хранится до закрытия вкладки.</p>

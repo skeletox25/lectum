@@ -19,14 +19,16 @@ let level = 1;
 let result = null;
 let active = 0;
 let worker;
+const maxChars=1_000_000;
+const limit=maxChars.toLocaleString('ru-RU');
 function icon(name) { return `<svg aria-hidden="true"><use href="vendor/icons.svg#${name}"></use></svg>`; }
 $$('[data-icon]').forEach(el => { el.outerHTML = icon(el.dataset.icon); });
 
 function setError(message) { const node = $('#error'); node.textContent = message; node.hidden = !message; }
 function updateCount() {
   const n = $('#lecture').value.length;
-  $('#count').textContent = `${n.toLocaleString('ru-RU')} / 50 000`;
-  $('#count').classList.toggle('over', n > 50000);
+  $('#count').textContent = `${n.toLocaleString('ru-RU')} / ${limit} символов`;
+  $('#count').classList.toggle('over', n > maxChars);
 }
 function chooseLevel(index) {
   level = index;
@@ -54,6 +56,7 @@ function render() {
   if (active === 0) {
     $('#content').innerHTML = result.summary.map((s,i)=>`<p><strong>${i+1}.</strong> ${escape(s)}</p>`).join('');
     $('#meta').textContent = `Предложений в конспекте — ${result.summary.length} из ${result.total} · RuBERT-tiny2`;
+    if (result.tokens) $('#meta').textContent+=` · Токенов обработано — ${result.tokens.toLocaleString('ru-RU')}`;
   } else if (active === 1) {
     $('#content').innerHTML = result.formulas.length ? result.formulas.map(({formula,latex,key})=>`<div class="formula">${key?'<small>В конспекте</small>':''}${latex ? renderLatex(formula) : escape(formula)}</div>`).join('') : '<div class="empty"><p>Формулы не найдены. Проверьте, сохранились ли знаки равенства или разметка LaTeX.</p></div>';
     $('#meta').textContent = `Найдено формул: ${result.formulas.length}`;
@@ -72,14 +75,6 @@ function saveHistory() {
 let toastTimer;
 function showToast(text) { const t=$('#toast'); t.textContent=text; t.hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.hidden=true,2300); }
 
-async function readDocx(file) {
-  const {unzipSync} = await import('./vendor/fflate.js');
-  const zip = unzipSync(new Uint8Array(await file.arrayBuffer()), {filter: item => item.name==='word/document.xml' && item.originalSize<=15000000});
-  if (!zip['word/document.xml']) throw Error('Не удалось прочитать документ DOCX. Проверьте размер и формат файла.');
-  const xml = new TextDecoder().decode(zip['word/document.xml']);
-  const doc = new DOMParser().parseFromString(xml,'application/xml');
-  return [...doc.getElementsByTagNameNS('*','p')].map(p => [...p.getElementsByTagNameNS('*','t')].map(t=>t.textContent).join('')).join('\n');
-}
 async function readPdf(file) {
   const pdfjsLib = await import('./vendor/pdf.min.mjs');
   pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs',import.meta.url).href;
@@ -88,12 +83,14 @@ async function readPdf(file) {
   let size=0;
   try {
     for (let i=1; i<=doc.numPages; i++) {
+      setBusy(`Читаем страницу ${i} из ${doc.numPages}…`);
       const page = await doc.getPage(i);
       const content = await page.getTextContent();
       const text=content.items.map(item=>item.str).join(' ');
       pages.push(text);
       size+=text.length;
-      if (size>50000) break;
+      page.cleanup();
+      if (size>maxChars) throw Error(`В PDF больше ${limit} символов. Разделите лекцию на части.`);
     }
   } finally { await doc.destroy(); }
   const text = pages.join('\n\n');
@@ -103,8 +100,10 @@ async function readPdf(file) {
 async function openFile(file) {
   if (!file || $('#run').disabled) return;
   $('#file').value='';
-  if (file.size > 10 * 1024 * 1024) { setError('Файл больше 10 МБ. Выберите файл меньшего размера.'); return; }
+  if (file.size > 100 * 1024 * 1024) { setError('Файл больше 100 МБ. Разделите его на части.'); return; }
   lock(true);
+  setBusy('Читаем файл…');
+  setError('');
   try {
     let text;
     if (file.name.toLowerCase().endsWith('.txt')) {
@@ -112,11 +111,14 @@ async function openFile(file) {
       try { text=new TextDecoder('utf-8',{fatal:true}).decode(buffer); }
       catch { text=new TextDecoder('windows-1251').decode(buffer); }
     }
-    else if (file.name.toLowerCase().endsWith('.docx')) text = await readDocx(file);
+    else if (/\.(docx|pptx)$/i.test(file.name)) {
+      const {readOffice}=await import('./office.js');
+      text=await readOffice(file,maxChars,setBusy);
+    }
     else if (file.name.toLowerCase().endsWith('.pdf')) text = await readPdf(file);
-    else throw Error('Поддерживаются только PDF, DOCX и TXT.');
+    else throw Error('Поддерживаются PDF, DOCX, PPTX и TXT.');
     if (!text.trim()) throw Error('В файле не найден текст.');
-    if (text.length>50000) throw Error('В файле больше 50 000 символов. Разделите лекцию на части.');
+    if (text.length>maxChars) throw Error(`В файле больше ${limit} символов. Разделите лекцию на части.`);
     replaceText(text);
     showToast(`Загружен файл «${file.name}»`);
   } catch (error) { setError(/[а-я]/iu.test(error.message) ? error.message : 'Не удалось прочитать файл. Проверьте формат документа и отсутствие пароля.'); }
@@ -124,6 +126,7 @@ async function openFile(file) {
 }
 
 function lock(busy) {
+  $('#cancel').hidden=true;
   for (const b of $$('#source button, #history, #tabs button')) b.disabled=busy;
   $('#lecture').readOnly=busy;
   if (busy) $('#copy').disabled=$('#save').disabled=true;
@@ -172,8 +175,9 @@ function failed(message) {
 function analyze(){
   const text=$('#lecture').value.trim();
   if (!text) { setError('Добавьте текст лекции или нажмите «Пример».'); return; }
-  if (text.length>50000) { setError('Текст превышает 50 000 символов. Сократите лекцию.'); return; }
+  if ($('#lecture').value.length>maxChars) { setError(`Текст превышает ${limit} символов. Разделите лекцию на части.`); return; }
   setError(''); lock(true); setBusy('Подготавливаем нейросеть…');
+  $('#cancel').hidden=false;
   if (matchMedia('(max-width:800px)').matches) $('#output').scrollIntoView({block:'start'});
   const error='Не удалось загрузить модуль анализа. Обновите страницу и проверьте подключение к сайту.';
   try { worker ??= new Worker('./worker.js',{type:'module'}); }
@@ -190,6 +194,12 @@ function analyze(){
   worker.postMessage({text,level});
 }
 $('#run').onclick=analyze;
+$('#cancel').onclick=()=>{
+  worker?.terminate();
+  worker=undefined;
+  lock(false);
+  showToast('Анализ остановлен');
+};
 async function copyCurrent() {
   if (!result) return;
   const text=sections()[active].join('\n');
