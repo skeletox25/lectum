@@ -1,0 +1,4 @@
+*.onnx binary
+*.wasm binary
+*.woff2 binary
+*.txt text eol=lf
