@@ -56,8 +56,14 @@ export function parse(text) {
   const known = new Set();
   const segmenter = new Intl.Segmenter('ru',{granularity:'sentence'});
   const lines = text.replace(mathBlock, m => normal(m)).split(/\n+/);
+  let chapter='',subheading='';
   for (const line of lines) {
-    if (/^(тема|лекция|раздел)\s+\d+[.:]/iu.test(line) && line.length < 80) continue;
+    const heading=line.trim().match(/^(#{1,3}\s+|(?:тема|лекция|глава|раздел)\s+\d+[.:]?\s+|\d+\.\d+[.]?\s+)(.{2,100})$/iu);
+    if(heading){
+      if(/^(?:##|\d)/.test(heading[1])) subheading=heading[2];
+      else {chapter=heading[2];subheading='';}
+      continue;
+    }
     for (const {segment} of segmenter.segment(line)) {
       const value = normal(segment);
       const key = value.toLowerCase().replace(/[.!?]+$/,'');
@@ -66,7 +72,7 @@ export function parse(text) {
       const definition = definitionIn(value);
       if (definition) definitions.push(definition);
       if (!definition && (value.match(/[\p{L}]{2,}/gu) || []).length < 3) continue;
-      sentences.push({value,definition:!!definition});
+      sentences.push({value,definition:!!definition,chapter,subheading});
     }
   }
   return {sentences, formulas, definitions,examples};
