@@ -1,0 +1,73 @@
+:root{--side:215px;--ease-out:cubic-bezier(.23,1,.32,1);--ease-in-out:cubic-bezier(.77,0,.175,1)}
+body{padding-left:var(--side)}
+.wrap{width:min(1160px,94%)}
+#sidebar{position:fixed;inset:0 auto 0 0;width:var(--side);background:var(--card);border-right:1px solid var(--line);padding:0 16px;z-index:3}
+#sidebar .brand{height:70px;padding-left:10px}
+#sidebar nav{flex-direction:column;align-items:stretch;gap:7px;margin-top:38px}
+#sidebar button{justify-content:flex-start;gap:13px;padding:14px;border-radius:12px;white-space:nowrap}
+#sidebar button[aria-current=page],#studyLinks button,#attachment,.options button.correct{background:var(--light);color:var(--green)}
+#sidebar button[aria-current=page]{font-weight:680}
+#sidebar svg{width:21px;height:21px}
+.bar{height:70px}.mobile{display:none}#crumb{font-size:15px;font-weight:620}
+.intro{height:clamp(144px,18vh,182px)}
+.intro p{max-width:565px}
+#attachment,#studyLinks,#entries>div,.subpage label,#export label{display:flex;align-items:center;gap:12px;justify-content:space-between}
+#attachment{padding:18px 16px;border-radius:12px;min-height:99px}
+#attachment div{flex:1;min-width:0;overflow-wrap:anywhere}#attachment small{display:block;color:var(--muted);margin-top:4px}
+#attachment button,.subpage button:not(.primary){padding:10px;border-radius:9px}
+#studyLinks button{flex:1;padding:10px;border-radius:10px}
+#content h4{margin:10px 0 6px;font-size:15px}
+#content ul{padding-left:20px}#content li{margin-bottom:7px}#content li::marker{color:var(--green)}
+.subpage{max-width:780px;margin:52px auto;overflow-wrap:anywhere}
+.subpage h1{margin-bottom:26px;font-size:clamp(30px,4vw,42px)}
+.subpage section{padding:clamp(16px,3vw,36px)}
+.subpage section>p,.subpage small{color:var(--muted)}
+#entries>div{border-bottom:1px solid var(--line)}#entries button{border:none}#entries [data-delete]{width:auto;color:var(--muted)}
+.subpage select,#export select{font:inherit;background:var(--pale);padding:10px;color:var(--green);max-width:65%;border:1px solid var(--line);border-radius:10px}
+.subpage input{accent-color:var(--green);width:20px;height:20px}
+#export label,#download{margin-top:20px;width:100%}
+#filter,#star,#retry,#again:not(.primary){color:var(--green);background:var(--pale)}
+#star[aria-pressed=true] svg{fill:#ffcf67}
+#flip{display:grid;padding:0;perspective:1200px;white-space:pre-wrap;overflow-wrap:anywhere;gap:0}
+.face{grid-area:1/1;display:flex;flex-direction:column;gap:36px;justify-content:space-between;align-items:center;padding:32px;min-height:300px;min-width:0;font:700 clamp(18px,2vw,25px)/1.5 Manrope,sans-serif;border:1px solid var(--dash);background:var(--pale);border-radius:18px;backface-visibility:hidden;transition:transform 250ms var(--ease-in-out)}
+.face small{font:550 14px Inter,sans-serif;color:var(--green)}
+.back{transform:rotateY(-180deg);background:var(--light);font-size:18px}
+#flip[aria-pressed=true] .face:first-child{transform:rotateY(180deg)}
+#flip[aria-pressed=true] .back{transform:rotateY(0)}
+#quiz progress{width:100%;height:8px;accent-color:var(--green)}
+#quiz h2{display:block;line-height:1.5;white-space:pre-line}
+#quiz .options span,.face>span{min-width:0;max-width:100%;overflow-wrap:anywhere}
+#quiz .katex,.face .katex{white-space:normal}
+@media(max-width:1160px){html{scroll-padding-bottom:92px}.intro{padding-top:14px}textarea{min-height:120px}}
+.options{display:grid;gap:10px;grid-template-columns:100%}
+.options button{border:1px solid var(--line);justify-content:flex-start;text-align:left;font-size:15px;opacity:1}
+.options b{padding:5px 10px;border-radius:7px;background:var(--wash)}
+.options button.wrong{background:#ffebe7;color:#913627}.wrong b{color:var(--ink)}
+#quiz .note{margin:0;line-height:1.7}.score{font:800 52px Manrope,sans-serif;color:var(--green)}
+@media(hover:hover) and (pointer:fine){#sidebar button:not([aria-current=page]):enabled:hover,#entries button:hover,.options button:enabled:hover,#prev:hover,#next:hover{background:var(--wash)}}
+button{transition:transform 160ms var(--ease-out),background-color 150ms ease,color 150ms ease,border-color 150ms ease}
+button:enabled:active:not(#flip){transform:scale(.97)}
+.view,#attachment,.note,#studyLinks{transition:opacity 180ms var(--ease-out),transform 180ms var(--ease-out)}
+dialog,dialog::backdrop{transition:opacity 250ms var(--ease-out),transform 250ms var(--ease-out),display 250ms allow-discrete,overlay 250ms allow-discrete}
+dialog:not([open]){opacity:0;transform:scale(.96)}dialog:not([open])::backdrop{opacity:0}
+#toast{z-index:5;transition:opacity 400ms ease,transform 400ms ease,display 400ms allow-discrete}
+#toast[hidden]{opacity:0;transform:translate(-50%,100%)}
+@starting-style{
+  .view:not([hidden]),#attachment:not([hidden]),.note,#studyLinks:not([hidden]){opacity:0;transform:translateY(5px)}
+  dialog[open]{opacity:0;transform:scale(.96)}dialog[open]::backdrop{opacity:0}
+  #toast:not([hidden]){opacity:0;transform:translate(-50%,100%)}
+}
+@media(max-width:1280px){:root{--side:186px}#sidebar{padding-inline:10px}.level{flex-wrap:wrap}#levels{flex:1}#levels button{flex:1;padding-inline:8px}.workspace{gap:15px}section{padding:20px}#tabs:has(#examplesTab:not([hidden])){display:grid;grid-template-columns:1fr 1fr}}
+@media(max-width:1160px){
+  body{padding:0 0 calc(78px + env(safe-area-inset-bottom))}
+  #sidebar{inset:auto 0 0;width:auto;padding:6px 0 calc(6px + env(safe-area-inset-bottom));border:0;border-top:1px solid var(--line)}
+  #sidebar .brand,#crumb{display:none}.mobile{display:flex}
+  #sidebar nav{flex-direction:row;gap:0;margin:0 auto;max-width:720px}
+  #sidebar button{flex:1;flex-direction:column;align-items:center;gap:5px;font-size:clamp(9px,2.55vw,12px);padding:8px 0}
+  #sidebar button span{display:block}#toast{bottom:96px}
+}
+@media(max-width:800px){.wrap{width:min(94%,640px)}.intro{height:auto}.subpage{margin:30px auto}.subpage section{padding:16px}.face{padding:18px}#studyLinks button{font-size:12px;padding:10px 3px}.subpage label,#export label{font-size:13px}.intro p{max-width:100%}}
+@media(max-width:540px){.wrap{width:92%}section{padding:17px 14px}#upload{gap:8px;padding:8px}#upload small{font-size:11px}#upload svg{width:26px}.level{flex-direction:column}#toast{width:90%}.subpage .heading{font-size:13px}}
+@media(prefers-reduced-motion:reduce){:root *,:root *::backdrop{transition-property:opacity!important;transition-duration:150ms!important;animation:none!important}}
+.quiet *,.quiet *::backdrop{transition-property:opacity!important;transition-duration:150ms!important;animation:none!important}
+.keyboard *,.keyboard *::backdrop{transition:none!important}

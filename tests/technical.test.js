@@ -1,6 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {complete,decode} from '../deepseek.js';
+import {complete,decode,decodeStudy} from '../deepseek.js';
+import {outline} from '../docs/study.js';
+test('Проверка вопросов, ответов и карточек DeepSeek',()=>{
+  const pack={questions:Array.from({length:20},(_,i)=>({question:`Задание ${i}`,options:['Один','Два','Три'],correct:1,explanation:'Разбор'})),cards:[{question:'Вопрос',answer:'Ответ'}]};
+  for(const count of [10,15,20])assert.equal(decodeStudy(JSON.stringify(pack),count).questions.length,count);
+  pack.questions[1].correct=4;
+  assert.throws(()=>decodeStudy(JSON.stringify(pack),10));
+});
+test('Разметка лекции сохраняет названия глав и подглав',()=>{
+  const {sentences}=parse('Глава 1. Механика\n1.1 Скорость\nСкорость движения определяется изменением положения тела со временем.');
+  const {chapters,points}=outline({summary:sentences.map(s=>s.value),headings:sentences});
+  assert.equal(chapters[0].title,'Механика');
+  assert.equal(chapters[0].items[0].title,'Скорость');
+  assert.equal(points.length,1);
+});
 test('Пропущенные разделы и одиночные слеши LaTeX',()=>{
   const data=decode(String.raw`{"overview":"Среднее.","formulas":[{"formula":"\bar{x}=\frac{S}{n}","symbols":{"n":"число элементов"},"meaning":"Среднее."}]}`);
   assert.equal(data.formulas[0].formula,String.raw`\bar{x}=\frac{S}{n}`);

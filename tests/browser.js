@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
-import { zipSync } from 'fflate';
+import { zipSync,unzipSync } from 'fflate';
 import { server } from '../server.js';
 import { mkdir,readFile } from 'node:fs/promises';
 
@@ -45,12 +45,59 @@ try {
   assert.equal(await page.locator('.formula').count(),7);
   await click('#tabs button:nth-child(2)');
   assert.equal(await page.locator('#content strong').count(),2);
-  const download=page.waitForEvent('download');
-  await click('#save');
-  assert.match(await readFile(await (await download).path(),'utf8'),/Критическая точка[\s\S]*ФОРМУЛЫ/);
+  async function exported(format,scope='all'){
+    await click('#save');
+    await page.selectOption('#format',format);
+    await page.selectOption('#scope',scope);
+    const download=page.waitForEvent('download');
+    await click('#download');
+    return readFile(await (await download).path());
+  }
+  assert.match((await exported('TXT')).toString(),/Критическая точка[\s\S]*ФОРМУЛЫ/);
+  const docXml=new TextDecoder().decode(unzipSync(await exported('DOCX','1'))['word/document.xml']);
+  assert.match(docXml,/Критическая точка/);
+  assert.doesNotMatch(docXml,/Формулы/);
+  const generated=await exported('PDF','2');
+  assert.equal(generated.subarray(0,4).toString(),'%PDF');
+  await click('#sidebar [data-page="cards"]');
+  await click('#flip');
+  assert.equal(await page.getAttribute('#flip','aria-pressed'),'true');
+  await click('#star');await click('#next');await click('#filter');
+  assert.match(await text('#cards'),/1 из 1/);
+  await click('#sidebar [data-page="quiz"]');
+  const quiz=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('lectum-history'))[0].result.study.questions);
+  for(let i=0;i<10;i++){
+    await page.locator('.options button').nth(i===0?(quiz[i].correct+1)%quiz[i].options.length:quiz[i].correct).click();
+    assert.ok(await page.isVisible('#quiz .note'));
+    await click('#advance');
+  }
+  assert.match(await text('#quiz'),/Тест завершён/);
+  assert.equal(await text('.score'),'90%');
+  await click('#retry');
+  assert.match(await text('#quiz'),/1 из 1/);
+  await page.locator('.options button').nth(quiz[0].correct).click();
+  await click('#advance');
+  assert.equal(await text('.score'),'100%');
+  await page.setViewportSize({width:360,height:740});
+  await click('#sidebar [data-page="settings"]');
+  await click('#quiet');
+  for(const size of ['15','20']){
+    await page.selectOption('#quizSize',size);
+    await click('#sidebar [data-page="home"]');
+    await click('#run');
+    await page.waitForFunction(n=>document.querySelector('#studyLinks [data-page="quiz"]').textContent.includes(n),size);
+    await click('#sidebar [data-page="quiz"]');
+    assert.match(await text('#quiz'),new RegExp('1 из '+size));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await click('#sidebar [data-page="cards"]');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await click('#sidebar [data-page="settings"]');
+  }
+  await page.selectOption('#quizSize','10');
+  await click('#quiet');
   await page.reload();
   await click('#history');
-  await click('#entries button:first-child');
+  await click('#entries [data-history="0"]');
   assert.equal(await page.inputValue('#lecture'),original);
   assert.ok(await page.isEnabled('#save'));
   await click('#clear');
@@ -63,6 +110,12 @@ try {
     await page.setInputFiles('#file',{name,buffer,mimeType:'application/octet-stream'});
     await page.waitForSelector('#run:enabled');
   };
+  await upload('formulas.pdf',generated);
+  assert.match(await page.inputValue('#lecture'),/Формулы/);
+  assert.doesNotMatch(await page.inputValue('#lecture'),/Критическая точка/);
+  assert.match(await text('#attachment'),/formulas.pdf[\s\S]*1 стр/);
+  await click('#removeFile');
+  assert.equal(await page.inputValue('#lecture'),'');
   await upload('text.txt',Buffer.from('Тестовая лекция про плотность вещества.'));
   assert.match(await page.inputValue('#lecture'),/плотность/);
   const pdfPage=await browser.newPage();
@@ -88,6 +141,7 @@ try {
   },{level:0});
   assert.ok(pptx.length>10*1024*1024);
   await upload('slides.PPTX',Buffer.from(pptx));
+  assert.match(await text('#attachment'),/2 слайд/);
   assert.equal(await page.inputValue('#lecture'),'Механика\n\nДавление — это отношение силы к площади.\np=F/S');
   const long=Array.from({length:3500},(_,i)=>`Пример ${i} показывает изменение скорости движения тела в зависимости от времени наблюдения за объектом.`).join('\n')+'\nПлотность — это отношение массы вещества к объёму.\nρ=m/V';
   await upload('long.txt',Buffer.from(long));
@@ -114,7 +168,8 @@ try {
   assert.equal(await text('#content code'),'int n = 0;');
   const part={overview:'Объём зависит от радиуса.',topics:[{title:'Геометрия',text:'Объём пропорционален кубу радиуса.'}],definitions:[],formulas:[{formula:'V=4πr³/3',symbols:'r — радиус шара.',meaning:'Вычисление объёма шара.'}],examples:[{title:'Пример',code:'int n = 0;',text:'Создаётся целочисленная переменная.'}]};
   part.formulas.push({formula:'\\bar{x}=\\frac{1}{n}\\sum_{i=1}^{n}x_i',symbols:'\\bar{x} — среднее, x_i — элемент.',meaning:'Среднее для $n>0$. В коде `x_i`.'});
-  await page.route('**/api/lecture',route=>route.fulfill({json:route.request().method()==='GET'?{ready:true}:{part}}));
+  const study={cards:[{question:'Радиус',answer:'Отрезок'}],questions:Array.from({length:10},(_,i)=>({question:'Вопрос '+i,options:['А','Б','В'],correct:1,explanation:'Разбор'}))};
+  await page.route('**/api/lecture',route=>route.fulfill({json:route.request().method()==='GET'?{ready:true}:{part,study}}));
   await page.reload();
   await page.waitForSelector('#mode:visible');
   await page.fill('#lecture',mixed);
@@ -133,6 +188,7 @@ try {
   await page.route('**/api/lecture',route=>{
     requests++;
     const body=route.request().postDataJSON();
+    if(body.study)return route.fulfill({json:{study}});
     if(!body.synthesis) sent.push(body.text);
     if(requests===2) return route.fulfill({json:{split:true,error:'Превышен лимит.'}});
     return route.fulfill({json:{part:body.synthesis?{...part,overview:'Общий обзор лекции.'}:part}});
@@ -148,7 +204,7 @@ try {
   page.once('dialog',dialog=>dialog.accept());
   await click('#run');
   await waitResult();
-  assert.equal(requests,5);
+  assert.equal(requests,6);
   assert.equal(sent[0]+sent.slice(2).join(''),source);
   assert.match(await text('#content'),/Общий обзор лекции/);
   assert.deepEqual(errors,[]);

@@ -1,5 +1,6 @@
 import katex from './vendor/katex.mjs';
 import {lectureParts,combine,isCode} from './technical.js';
+import {outline,localStudy,practice,studySource} from './study.js';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -20,6 +21,21 @@ let level = 1;
 let result = null;
 let active = 0;
 let worker;
+let attachment=null;
+const countQuestions=()=>Number($('#quizSize').value);
+function attach(file){
+  attachment=file;
+  $('#upload').hidden=!!file;
+  $('#attachment').hidden=!file;
+  if(!file)return;
+  $('#attachment b').textContent=file.name;
+  const size=file.size>=1048576?`${(file.size/1048576).toFixed(2)} МБ`:file.size>=1024?`${(file.size/1024).toFixed(1)} КБ`:`${file.size} Б`;
+  const pages=file.pages||Math.max(1,Math.ceil($('#lecture').value.length/1800));
+  const unit=/\.pptx$/i.test(file.name)?'слайд.':'стр.';
+  $('#attachment small').textContent=`${size} · ${file.pages?'':'≈ '}${pages} ${unit}`;
+  $('#attachment small').title=file.pages?'':'Оценка из расчёта 1 800 символов на страницу';
+}
+$('#removeFile').onclick=()=>replaceText('');
 const maxChars=1_000_000;
 const limit=maxChars.toLocaleString('ru-RU');
 function icon(name) { return `<svg aria-hidden="true"><use href="vendor/icons.svg#${name}"></use></svg>`; }
@@ -54,6 +70,11 @@ function inline(text) {
   return html+escape(text.slice(offset));
 }
 function render() {
+  $('#studyLinks').hidden=!result?.study;
+  if(result?.study){
+    $('#studyLinks [data-page="cards"]').innerHTML=icon('layers')+`Карточки · ${result.study.cards.length}`;
+    $('#studyLinks [data-page="quiz"]').innerHTML=icon('list-checks')+`Тест · ${result.study.questions.length}`;
+  }
   $('#examplesTab').hidden=!result?.examples?.length;
   $('#busy').hidden = true;
   $('#copy').disabled = !result || !sections()[active].length;
@@ -67,12 +88,15 @@ function render() {
   }
   $('#busy').hidden = true; $('#placeholder').hidden = true; $('#content').hidden = false; $('#meta').hidden = false;
   if (active === 0) {
+    const {chapters,points}=outline(result);
+    const body=chapters.map((chapter,i)=>`<h3>${i+1}. ${inline(chapter.title)}</h3>`+chapter.items.map((item,j)=>`<h4>${i+1}.${j+1} ${inline(item.title)}</h4><p>${inline(item.text)}</p>`).join('')).join('');
+    const highlights=`<h3>Основные тезисы</h3><ul>${points.map(p=>`<li>${inline(p)}</li>`).join('')}</ul>`;
     if(result.cloud) {
-      $('#content').innerHTML='<h3>Краткое содержание</h3>'+result.summary.map(s=>`<p>${inline(s)}</p>`).join('')+result.topics.map(t=>`<h3>${inline(t.title)}</h3><p>${inline(t.text)}</p>`).join('');
+      $('#content').innerHTML='<h3>Краткое содержание</h3>'+result.summary.map(s=>`<p>${inline(s)}</p>`).join('')+body+highlights;
       $('#meta').textContent='DeepSeek V4.1 Flash · Yandex AI Studio';
       return;
     }
-    $('#content').innerHTML = result.summary.map(s=>`<p>${escape(s)}</p>`).join('');
+    $('#content').innerHTML = result.total?body+highlights:result.summary.map(s=>`<p>${escape(s)}</p>`).join('');
     $('#meta').textContent = `Предложений в конспекте — ${result.summary.length} из ${result.total} · RuBERT-tiny2`;
     if (result.tokens) $('#meta').textContent+=` · Токенов обработано — ${result.tokens.toLocaleString('ru-RU')}`;
     if(!result.total) $('#meta').textContent='Локальный разбор материала';
@@ -90,8 +114,11 @@ function render() {
 let historyList = [];
 try { historyList = JSON.parse(sessionStorage.getItem('lectum-history') || '[]'); } catch {}
 function saveHistory() {
-  historyList.unshift({text:$('#lecture').value, level, date:new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}), result});
+  historyList.unshift({text:$('#lecture').value,attachment, level, date:new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}), result});
   historyList.length = Math.min(10, historyList.length);
+  persist();
+}
+function persist(){
   try { sessionStorage.setItem('lectum-history',JSON.stringify(historyList)); } catch { showToast('История доступна до перезагрузки страницы'); }
 }
 let toastTimer;
@@ -119,7 +146,7 @@ async function readPdf(file) {
   } finally { await doc.destroy(); }
   const text = pages.join('\n\n');
   if (!text.trim()) throw Error('В PDF нет текстового слоя. Загрузите PDF с распознаваемым текстом или вставьте текст вручную.');
-  return text;
+  return {text,pages:pages.length};
 }
 async function openFile(file) {
   if (!file || $('#run').disabled) return;
@@ -129,7 +156,7 @@ async function openFile(file) {
   setBusy('Читаем файл…');
   setError('');
   try {
-    let text;
+    let text,pages=0;
     if (file.name.toLowerCase().endsWith('.txt')) {
       const buffer=await file.arrayBuffer();
       try { text=new TextDecoder('utf-8',{fatal:true}).decode(buffer); }
@@ -137,13 +164,14 @@ async function openFile(file) {
     }
     else if (/\.(docx|pptx)$/i.test(file.name)) {
       const {readOffice}=await import('./office.js');
-      text=await readOffice(file,maxChars,setBusy);
+      ({text,pages}=await readOffice(file,maxChars,setBusy));
     }
-    else if (file.name.toLowerCase().endsWith('.pdf')) text = await readPdf(file);
+    else if (file.name.toLowerCase().endsWith('.pdf')) ({text,pages}=await readPdf(file));
     else throw Error('Поддерживаются PDF, DOCX, PPTX и TXT.');
     if (!text.trim()) throw Error('В файле не найден текст.');
     if (text.length>maxChars) throw Error(`В файле больше ${limit} символов. Разделите лекцию на части.`);
     replaceText(text);
+    attach({name:file.name,size:file.size,pages});
     showToast(`Загружен файл «${file.name}»`);
   } catch (error) { setError(/[а-я]/iu.test(error.message) ? error.message : 'Не удалось прочитать файл. Проверьте формат документа и отсутствие пароля.'); }
   finally {lock(false);}
@@ -152,13 +180,20 @@ async function openFile(file) {
 function lock(busy) {
   $('#mode').disabled=busy;
   $('#cancel').hidden=true;
-  for (const b of $$('#source button, #history, #tabs button')) b.disabled=busy;
+  for (const b of $$('#source button, [data-page], #tabs button')) b.disabled=busy;
+  if(busy) $('#studyLinks').hidden=true;
   $('#lecture').readOnly=busy;
   if (busy) $('#copy').disabled=$('#save').disabled=true;
   else render();
 }
 function sections() {
-  const summary=[...result.summary,...(result.topics||[]).map(t=>t.title+'\n'+t.text)];
+  const {chapters,points}=outline(result);
+  const summary=result.cloud?['Краткое содержание',...result.summary]:[];
+  chapters.forEach((chapter,i)=>{
+    summary.push(`${i+1}. ${chapter.title}`);
+    chapter.items.forEach((item,j)=>summary.push(`${i+1}.${j+1} ${item.title}\n${item.text}`));
+  });
+  summary.push('Основные тезисы',...points.map(p=>'• '+p));
   const rows=[summary,result.definitions.map(d=>d.text.startsWith(d.term)?d.text:d.term+' — '+d.text),result.formulas.map(f=>[f.formula,f.symbols,f.meaning].filter(Boolean).join('\n'))];
   if(result.examples?.length) rows.push(result.examples.map(e=>[e.title,e.code,e.text].filter(Boolean).join('\n')));
   return rows;
@@ -176,11 +211,12 @@ function reset() {
   tab(0);
 }
 function replaceText(text) {
+  attach(null);
   $('#lecture').value=text;
   $('#lecture').scrollTop=0;
   reset();
 }
-$('#lecture').addEventListener('input', reset);
+$('#lecture').addEventListener('input',()=>{if(!$('#lecture').value)attach(null);reset();});
 $('#clear').addEventListener('click',()=>{ replaceText(''); $('#lecture').focus(); });
 $('#example').addEventListener('click',()=>{ replaceText(sample); $('#lecture').focus(); });
 $$('#levels button').forEach((button,i)=>button.onclick=()=>{
@@ -236,9 +272,9 @@ async function analyze(){
   if ($('#lecture').value.length>maxChars) { setError(`Текст превышает ${limit} символов. Разделите лекцию на части.`); return; }
   const job=cloudMode()?(resume?.text===text && resume.level===level ? resume : {text,level,parts:lectureParts(text),outputs:[]}):null;
   if(job){
-    const remaining=job.parts.length-job.outputs.length+Number(job.parts.length>1);
+    const remaining=job.parts.length-job.outputs.length+Number(job.parts.length>1)+1;
     const start=job.outputs.length?`Продолжить с части ${job.outputs.length+1}? Готовые части сохранены.`:'Отправить текст в Yandex AI Studio для DeepSeek?';
-    if(!confirm(`${start} Запросов — ${remaining}. Возможны списания по вашему тарифу.`)) return;
+    if(!confirm(`${start} Запросов — ${remaining}, включая тест и карточки. Возможны списания по вашему тарифу.`)) return;
   }
   setError(''); lock(true); setBusy('Подготавливаем нейросеть…');
   $('#cancel').hidden=false;
@@ -282,6 +318,17 @@ async function analyze(){
       }
       resume=null;
       result=combined;
+      setBusy('DeepSeek составляет тест и карточки…');
+      try {
+        const response=await fetch('/api/lecture',{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({level,text:studySource(result),study:countQuestions()})});
+        const data=await response.json();
+        if(!data.study) throw Error();
+        combined.study=data.study;
+      } catch {
+        if(signal.aborted)return;
+        combined.study=localStudy(combined,text,countQuestions());
+        setError('Не удалось получить задания от DeepSeek. Конспект готов, упражнения составлены локально.');
+      }
       tab(0); lock(false); saveHistory();
     } catch {if(!signal.aborted) {failed('Связь прервалась. Нажмите «Создать конспект», чтобы продолжить.');showDraft(job);}}
     return;
@@ -294,6 +341,7 @@ async function analyze(){
     if (event.data.status) { $('#progress').textContent=event.data.status; return; }
     if (event.data.error) { failed(event.data.error); return; }
     result=event.data.result;
+    result.study=localStudy(result,text,countQuestions());
     lock(false);
     tab(0);
     saveHistory();
@@ -302,6 +350,10 @@ async function analyze(){
 }
 $('#run').onclick=analyze;
 $('#cancel').onclick=()=>{
+  if(cloudMode()&&!resume&&result&&!result.study){
+    result.study=localStudy(result,$('#lecture').value,countQuestions());
+    saveHistory();
+  }
   controller?.abort();
   worker?.terminate();
   worker=undefined;
@@ -315,35 +367,51 @@ async function copyCurrent() {
   try { await navigator.clipboard.writeText(text); showToast('Скопировано в буфер обмена'); } catch { showToast('Не удалось скопировать — выделите текст вручную'); }
 }
 $('#copy').addEventListener('click',copyCurrent);
-$('#save').addEventListener('click',()=>{
-  if(!result)return;
-  const text = sections().map((rows,i)=>['КОНСПЕКТ','ОПРЕДЕЛЕНИЯ','ФОРМУЛЫ','ПРИМЕРЫ И КОД'][i]+'\n\n'+(rows.join('\n\n')||'Не найдены')).join('\n\n');
-  const link=document.createElement('a'); link.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'})); link.download='lectum-конспект.txt'; link.click(); URL.revokeObjectURL(link.href);
-});
+const exportDialog=dialog('#export');
+$('#save').onclick=()=>{
+  $('#exportError').textContent='';
+  $('#scope').value='all';
+  $('#scope').options[1].disabled=!result.definitions.length;
+  $('#scope').options[2].disabled=!result.formulas.length;
+  exportDialog.showModal();
+};
+$('#download').onclick=async()=>{
+  $('#download').disabled=true;
+  try {
+    const {download}=await import('./export.js');
+    await download(sections(),$('#scope').value,$('#format').value);
+    exportDialog.close();
+  }catch(error){console.error(error);$('#exportError').textContent='Не удалось создать файл. Повторите скачивание.';}
+  finally{$('#download').disabled=false;}
+};
 $('#theme').onclick=()=>{
   const dark=document.documentElement.classList.toggle('dark');
+  $('#darkSetting').checked=dark;
   $('#theme').innerHTML=icon(dark?'sun':'moon');
   $('#theme').setAttribute('aria-label',dark?'Светлая тема':'Тёмная тема');
   try {localStorage.setItem('lectum-dark',dark);} catch {}
 };
 try {if (localStorage.getItem('lectum-dark')==='true') $('#theme').click();} catch {}
 function dialog(id){const d=$(id); d.querySelector('.close').addEventListener('click',()=>d.close()); d.addEventListener('click',e=>{if(e.target===d)d.close()}); return d;}
-const info=dialog('#info'), recent=dialog('#recent');
+const info=dialog('#info');
 $('#help').addEventListener('click',()=>info.showModal());
-$('#history').addEventListener('click',()=>{
-  $('#entries').innerHTML=historyList.length ? historyList.map((entry,i)=>`<button data-history="${i}">${escape(entry.text.slice(0,90))}…<small>${escape(entry.date)} · ${$$('#levels button')[entry.level].textContent}</small></button>`).join('') : '<p>История пуста.</p>';
+function library(){
+  $('#entries').innerHTML=historyList.length ? historyList.map((entry,i)=>`<div><button data-history="${i}">${escape(entry.attachment?.name||entry.text.slice(0,90))}<small>${escape(entry.date)} · ${$$('#levels button')[entry.level].textContent}</small></button><button data-delete="${i}" aria-label="Удалить лекцию">${icon('trash-2')}</button></div>`).join('') : '<p>Здесь появятся готовые конспекты. Откройте главную страницу и добавьте лекцию.</p>';
   $('#forget').hidden=!historyList.length;
-  recent.showModal();
-});
+}
 $('#entries').onclick=event=>{
+  const remove=event.target.closest('[data-delete]');
+  if(remove){historyList.splice(+remove.dataset.delete,1);persist();library();return;}
   const b=event.target.closest('[data-history]');
   if(!b)return;
   const entry=historyList[+b.dataset.history];
   replaceText(entry.text);
+  attach(entry.attachment);
   chooseLevel(entry.level);
   result=entry.result;
+  result.study??=localStudy(result,entry.text,countQuestions());
   render();
-  recent.close();
+  navigate('home');
 };
 $('#forget').onclick=()=>{
   historyList=[];
@@ -352,4 +420,37 @@ $('#forget').onclick=()=>{
   $('#forget').hidden=true;
 };
 $('#model').addEventListener('click',()=>info.showModal());
+function navigate(page){
+  const btn=$(`#sidebar [data-page="${page}"]`);
+  $('#crumb').textContent=btn.textContent;
+  for(const link of $$('#sidebar button'))link.setAttribute('aria-current',link===btn?'page':'false');
+  for(const panel of $$('.view'))panel.hidden=panel.id!==page;
+  if(page==='library')library();
+  if(page==='cards'||page==='quiz'){
+    const panel=$(`#${page} section`);
+    if(!result?.study) {
+      panel.innerHTML='<h2>Выберите лекцию</h2><p>Сначала создайте конспект или откройте готовый в разделе «Мои лекции».</p><button class="primary">'+(historyList.length?'Мои лекции':'Добавить лекцию')+'</button>';
+      panel.querySelector('button').onclick=()=>navigate(historyList.length?'library':'home');
+    } else practice(panel,page,result.study,inline,icon,persist);
+  }
+  window.scrollTo(0,0);
+}
+for(const button of $$('[data-page]'))button.onclick=()=>navigate(button.dataset.page);
+$('#darkSetting').onchange=()=>$('#theme').click();
+try {
+  $('#quiet').checked=localStorage.getItem('lectum-quiet')==='true';
+  const count=localStorage.getItem('lectum-count');
+  if(['10','15','20'].includes(count))$('#quizSize').value=count;
+}catch{}
+function preferences(){
+  document.documentElement.classList.toggle('quiet',$('#quiet').checked);
+  try {
+    localStorage.setItem('lectum-quiet',$('#quiet').checked);
+    localStorage.setItem('lectum-count',$('#quizSize').value);
+  }catch{}
+}
+preferences();
+$('#quiet').onchange=$('#quizSize').onchange=preferences;
+document.addEventListener('keydown',()=>document.documentElement.classList.add('keyboard'));
+document.addEventListener('pointerdown',()=>document.documentElement.classList.remove('keyboard'));
 updateCount();

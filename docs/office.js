@@ -26,7 +26,7 @@ export async function readOffice(file,maxChars,progress) {
   const pptx=/\.pptx$/i.test(file.name);
   let bytes=0;
   const files=unzipSync(new Uint8Array(await file.arrayBuffer()),{filter:item=>{
-    const wanted=pptx ? slide.test(item.name)||item.name===presentation||item.name===relationships : item.name==='word/document.xml';
+    const wanted=pptx ? slide.test(item.name)||item.name===presentation||item.name===relationships : ['word/document.xml','docProps/app.xml'].includes(item.name);
     if (!wanted) return false;
     bytes+=item.originalSize;
     if (bytes>100*1024*1024) throw Error('Объём разметки документа превышает 100 МБ. Разделите файл на части.');
@@ -60,5 +60,6 @@ export async function readOffice(file,maxChars,progress) {
     if(length>maxChars) throw Error('Слишком много текста. Разделите документ на части.');
   }
   if (pptx && !pages.length) throw Error('В PPTX нет доступного текста. Текст на картинках нужно распознать отдельно.');
-  return pages.join('\n\n');
+  const count=pptx ? paths.length : files['docProps/app.xml'] ? Number(elements(xml('docProps/app.xml'),'Pages')[0]?.textContent) : 0;
+  return {text:pages.join('\n\n'),pages:Number.isSafeInteger(count)&&count>0?count:0};
 }

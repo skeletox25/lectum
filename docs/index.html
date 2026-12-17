@@ -6,19 +6,31 @@
   <title>Lectum — конспект лекции</title>
   <link rel="icon" href="logo.svg">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="study.css">
   <link rel="stylesheet" href="vendor/katex.min.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <header><div class="wrap bar">
+  <aside id="sidebar">
     <div class="brand"><img src="logo.svg" width="40" alt="">Lectum</div>
+    <nav aria-label="Разделы">
+      <button data-page="home" aria-current="page"><i data-icon="house"></i>Главная</button>
+      <button id="history" data-page="library"><i data-icon="library"></i><span>Мои лекции</span></button>
+      <button data-page="cards"><i data-icon="layers"></i>Карточки</button>
+      <button data-page="quiz"><i data-icon="list-checks"></i>Тесты</button>
+      <button data-page="settings"><i data-icon="settings"></i>Настройки</button>
+    </nav>
+  </aside>
+  <header><div class="wrap bar">
+    <div class="brand mobile"><img src="logo.svg" width="36" alt="">Lectum</div>
+    <strong id="crumb">Главная</strong>
     <nav>
-      <button id="history" aria-label="История"><i data-icon="history"></i><span>История</span></button>
       <button id="help" aria-label="Как это работает?"><i data-icon="circle-help"></i><span>Как это работает?</span></button>
       <button id="theme" aria-label="Тёмная тема"><i data-icon="moon"></i></button>
     </nav>
   </div></header>
   <main class="wrap">
+    <div id="home" class="view">
     <div class="intro">
       <div><h1>Конспект <em>лекции</em></h1>
       <p>Нейросеть выделит главное, а вы получите конспект, формулы и определения.</p></div>
@@ -28,6 +40,7 @@
       <section id="source">
         <div class="heading"><h2><i data-icon="file-text"></i>Ваша лекция</h2><button id="example"><i data-icon="flask-conical"></i>Пример</button></div>
         <input hidden type="file" id="file" accept=".pdf,.docx,.pptx,.txt">
+        <div id="attachment" hidden><i data-icon="file-text"></i><div><b></b><small></small></div><button id="removeFile" aria-label="Удалить файл" title="Удалить файл"><i data-icon="x"></i></button></div>
         <button id="upload"><i data-icon="cloud-upload"></i><span><b>Загрузить файл</b> <span class="drag">или перетащите сюда</span><small>PDF, DOCX, PPTX, TXT · до 100 МБ</small></span></button>
         <div class="editor">
           <textarea id="lecture" aria-label="Текст лекции" placeholder="Или вставьте текст лекции сюда…" spellcheck="false"></textarea>
@@ -43,7 +56,7 @@
         <p id="error" role="alert" hidden></p>
       </section>
       <section id="output">
-        <div class="heading"><h2><i data-icon="notebook-text"></i>Результат</h2><div class="actions"><button disabled id="copy" aria-label="Скопировать вкладку" title="Скопировать вкладку"><i data-icon="copy"></i></button><button id="save" disabled aria-label="Скачать все разделы в TXT" title="Скачать все разделы в TXT"><i data-icon="download"></i></button></div></div>
+        <div class="heading"><h2><i data-icon="notebook-text"></i>Результат</h2><div class="actions"><button disabled id="copy" aria-label="Скопировать вкладку" title="Скопировать вкладку"><i data-icon="copy"></i></button><button id="save" disabled aria-label="Экспорт конспекта" title="Экспорт конспекта"><i data-icon="download"></i></button></div></div>
         <div id="tabs" role="group" aria-label="Раздел результата">
           <button aria-pressed="true"><i data-icon="align-left"></i>Конспект</button>
           <button aria-pressed="false"><i data-icon="book-open"></i>Определения</button>
@@ -58,8 +71,19 @@
         <div hidden class="empty" id="busy"><div class="loader"></div><p id="progress" role="status"></p><button hidden id="cancel">Остановить анализ</button></div>
         <div hidden id="content"></div>
         <div hidden id="meta"></div>
+        <div id="studyLinks" hidden><button data-page="cards"><i data-icon="layers"></i>Карточки</button><button data-page="quiz"><i data-icon="list-checks"></i>Пройти тест</button></div>
       </section>
     </div>
+    </div>
+    <div class="view subpage" id="library" hidden><h1>Мои <em>лекции</em></h1><section><p>Последние 10 конспектов доступны до закрытия вкладки.</p><div id="entries"></div><button id="forget">Очистить историю</button></section></div>
+    <div class="view subpage" id="cards" hidden><h1>Карточки</h1><section></section></div>
+    <div class="view subpage" id="quiz" hidden><h1>Тесты</h1><section></section></div>
+    <div class="view subpage" id="settings" hidden><h1>Настройки</h1><section>
+      <label>Тёмная тема<input type="checkbox" id="darkSetting"></label>
+      <label>Уменьшить движение<input type="checkbox" id="quiet"></label>
+      <label>Вопросов в новом тесте<select id="quizSize"><option>10</option><option>15</option><option>20</option></select></label>
+      <p>Изменения применятся при создании следующего конспекта. В режиме DeepSeek один дополнительный запрос создаёт тест и карточки. В режиме RuBERT задания составляются на устройстве.</p>
+    </section></div>
     <footer><span><i data-icon="lock-keyhole"></i>Текст обрабатывается в вашем браузере</span><button id="model"><i data-icon="brain-circuit"></i>RuBERT-tiny2</button></footer>
   </main>
   <dialog id="info"><div class="heading"><h2>Как это работает?</h2><button aria-label="Закрыть" class="close"><i data-icon="x"></i></button></div>
@@ -69,8 +93,10 @@
     <h3>3. Проверьте результат</h3><p>Формулы и определения извлекаются из всей лекции по символам и речевым конструкциям. Сложная вёрстка и сканы могут привести к пропускам. Скопируйте нужную вкладку или скачайте все разделы одним файлом.</p>
     <p class="note">В режиме RuBERT браузер загружает около 51 МБ и обрабатывает текст локально. В режиме DeepSeek из локальной версии Lectum текст отправляется в Yandex AI Studio для составления конспекта по темам, разбора формул и примеров. Запросы тарифицируются по условиям вашего аккаунта. Сверяйте ответы с источником. История сохраняется в этой вкладке.</p>
   </dialog>
-  <dialog id="recent"><div class="heading"><h2>История</h2><button aria-label="Закрыть" class="close"><i data-icon="x"></i></button></div>
-    <p>Последние 10 конспектов доступны до закрытия вкладки.</p><div id="entries"></div><button id="forget">Очистить историю</button>
+  <dialog id="export"><div class="heading"><h2>Экспорт конспекта</h2><button aria-label="Закрыть" class="close"><i data-icon="x"></i></button></div>
+    <label>Содержание<select id="scope"><option value="all">Весь конспект</option><option value="1">Только определения</option><option value="2">Только формулы</option></select></label>
+    <label>Формат<select id="format"><option>DOCX</option><option>PDF</option><option>TXT</option></select></label>
+    <p id="exportError" role="alert"></p><button id="download" class="primary"><i data-icon="download"></i>Скачать</button>
   </dialog>
   <div id="toast" role="status" hidden></div>
 </body>

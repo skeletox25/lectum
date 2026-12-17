@@ -41,7 +41,9 @@ onmessage = async ({data:{text,level}}) => {
     }
     const {sentences,vectors,formulas,definitions} = last;
     const summary = summarize(sentences,vectors,level);
-    postMessage({result:{summary,formulas:rankFormulas(formulas,summary),definitions,examples:last.examples,total:sentences.length,tokens:last.tokens}});
+    const chosen=new Set(summary);
+    const headings=sentences.filter(s=>chosen.has(s.value)).map(({chapter,subheading})=>({chapter,subheading}));
+    postMessage({result:{summary,headings,formulas:rankFormulas(formulas,summary),definitions,examples:last.examples,total:sentences.length,tokens:last.tokens}});
   } catch (error) {
     console.error(error);
     postMessage({error:'Не удалось запустить RuBERT. Попробуйте обновить страницу в актуальной версии Chrome или Edge.'});

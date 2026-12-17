@@ -26,9 +26,10 @@ async function cloud(req,res) {
       body+=chunk;
       if(body.length>300000) return res.writeHead(413).end();
     }
-    const {text,level,synthesis}=JSON.parse(body);
+    const {text,level,synthesis,study=0}=JSON.parse(body);
+    if(![0,10,15,20].includes(study)) return res.writeHead(400).end();
     if(typeof text!=='string'||!text.trim()||text.length>40000||![0,1,2].includes(level)) return res.writeHead(400).end();
-    send(await complete(key,folder,text,level,cancel.signal,fetch,synthesis===true));
+    send(await complete(key,folder,text,level,cancel.signal,fetch,synthesis===true,study));
   } catch {send({error:'Нет ответа от Yandex AI Studio. Проверьте интернет и повторите позже.'});}
 }
 
