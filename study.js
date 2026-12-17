@@ -48,22 +48,39 @@ export function localStudy(result,text,count){
     .filter(s=>s.length>=24&&s.length<=350&&terms(s).length>=2&&!/^(тема|лекция|глава|раздел)\s+\d+/iu.test(s)).slice(0,1000);
   const pool=[...new Set(lines.flatMap(terms).map(w=>w.toLowerCase()))];
   const questions=[],cards=[];
-  for(const d of result.definitions) cards.push({question:`Как определяется понятие «${d.term}»?`,answer:d.text});
-  for(const f of result.formulas) if(f.meaning) cards.push({question:`Что означает формула ${f.formula}?`,answer:[f.meaning,f.symbols].join('\n')});
+  const addQuestion=(question,correctText,wrongTexts,explanation)=>{
+    if(questions.length>=count||questions.some(q=>q.question===question))return;
+    const options=shuffle([correctText,...[...new Set(wrongTexts)].filter(v=>v&&v!==correctText).slice(0,3)]);
+    if(options.length<3)return;
+    questions.push({question,options,correct:options.indexOf(correctText),explanation});
+  };
+  const definitions=result.definitions.slice(0,30);
+  for(const d of definitions) {
+    cards.push({question:`Как определяется понятие «${d.term}»?`,answer:d.text});
+    const body=d.text.startsWith(d.term)?d.text.slice(d.term.length).replace(/^\s*[-—–:]?\s*(это\s+)?/i,''):d.text;
+    if(body&&!body.toLowerCase().includes(d.term.toLowerCase()))addQuestion(`Какой термин соответствует определению?\n${body}`,d.term,definitions.map(x=>x.term),d.text);
+  }
+  const equations=result.formulas.slice(0,30).map(f=>f.formula.split('=').map(x=>x.trim())).filter(pair=>pair.length===2&&pair.every(Boolean));
+  for(const [left,right] of equations){
+    if(equations.filter(([x])=>x===left).length!==1)continue;
+    const question=`Чему равно ${left} по формуле из лекции?`;
+    addQuestion(question,right,equations.map(pair=>pair[1]),`${left} = ${right}`);
+    cards.push({question,answer:`${left} = ${right}`});
+  }
   for(const e of result.examples||[]) if(e.code && e.text) cards.push({question:`Что делает этот код?\n${e.code}`,answer:e.text});
   const used=new Set();
   for(let pass=0;pass<4&&questions.length<count;pass++){
     for(const sentence of lines){
-      const candidates=terms(sentence).sort((a,b)=>b.length-a.length);
+      if(questions.length>=count)break;
+      const candidates=terms(sentence).filter(w=>sentence.toLowerCase().split(w.toLowerCase()).length===2);
       const word=candidates.find(w=>!used.has(w.toLowerCase()));
       if(!word)continue;
       const value=word.toLowerCase();
-      const others=shuffle(pool.filter(t=>!sentence.toLowerCase().includes(t))).slice(0,3);
+      const others=shuffle(pool.filter(t=>!sentence.toLowerCase().includes(t))).sort((a,b)=>Number(b.endsWith(value.slice(-2)))-Number(a.endsWith(value.slice(-2)))).slice(0,3);
       if(others.length<2)continue;
       used.add(value);
-      const options=shuffle([...others,value]);
-      const question=`Восстановите пропуск в лекции.\n${sentence.replaceAll(word,'_____')}`;
-      questions.push({question,options,correct:options.indexOf(value),explanation:sentence});
+      const question=`Какое слово пропущено?\n${sentence.replace(word,'_____')}`;
+      addQuestion(question,value,others,sentence);
       if(pass===0)cards.push({question,answer:sentence});
       if(questions.length===count)break;
     }
@@ -71,12 +88,12 @@ export function localStudy(result,text,count){
   return {questions,cards:cards.slice(0,30),local:true};
 }
 
-export function studySource(result){
+export function studySource(result,limit=37500){
   const groups=[result.summary,(result.topics||[]).map(t=>t.title+' '+t.text),result.definitions.map(d=>d.text),result.formulas.map(f=>f.formula+' '+f.meaning),result.examples.map(e=>e.title+' '+e.text+' '+(e.code||''))];
   return groups.map(group=>{
     const step=Math.max(1,Math.ceil(group.length/20));
     const picked=group.filter((_,i)=>i%step===0);
-    return picked.map(s=>s.slice(0,Math.floor(7500/picked.length))).join('\n');
+    return picked.map(s=>s.slice(0,Math.floor(limit/groups.length/picked.length)-2)).join('\n');
   }).join('\n\n');
 }
 
@@ -91,7 +108,7 @@ export function practice(container,kind,study,inline,icon,persist){
     return;
   }
   const all=list.map((_,i)=>i);
-  const info=study.local?'По тексту лекции':'DeepSeek';
+  const info=study.local?'По тексту лекции':(study.modelName||'DeepSeek').replace(/[<>]/g,'');
   if(kind==='cards'){
     const hard=study.hard??=[];
     const deck=study.deck??={index:0,repeat:false};

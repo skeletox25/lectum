@@ -1,6 +1,7 @@
 import katex from './vendor/katex.mjs';
 import {lectureParts,combine,isCode} from './technical.js';
 import {outline,localStudy,practice,studySource} from './study.js';
+import {providers,validConfig,generate} from './byok.js';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -22,6 +23,7 @@ let result = null;
 let active = 0;
 let worker;
 let attachment=null;
+let byok=null;
 const countQuestions=()=>Number($('#quizSize').value);
 function attach(file){
   attachment=file;
@@ -93,7 +95,7 @@ function render() {
     const highlights=`<h3>Основные тезисы</h3><ul>${points.map(p=>`<li>${inline(p)}</li>`).join('')}</ul>`;
     if(result.cloud) {
       $('#content').innerHTML='<h3>Краткое содержание</h3>'+result.summary.map(s=>`<p>${inline(s)}</p>`).join('')+body+highlights;
-      $('#meta').textContent='DeepSeek V4.1 Flash · Yandex AI Studio';
+      $('#meta').textContent=result.modelName||'DeepSeek V4.1 Flash · Yandex AI Studio';
       return;
     }
     $('#content').innerHTML = result.total?body+highlights:result.summary.map(s=>`<p>${escape(s)}</p>`).join('');
@@ -237,44 +239,94 @@ function failed(message) {
   setError(message);
   $('#error').scrollIntoView({block:'nearest'});
 }
-const cloudMode=()=>$('#mode').value==='cloud';
+const cloudMode=()=>$('#mode').value!=='local';
+const byokMode=()=>$('#mode').value==='byok';
 let controller;
 let resume=null;
 function showDraft(job) {
   if(job.outputs.length){
     result=combine(job.outputs);
+    result.modelName=job.modelName;
     tab(0);
     $('#meta').textContent=`Черновик · готово частей ${job.outputs.length} из ${job.parts.length}`;
   }
 }
+const localServer=location.hostname==='127.0.0.1';
+const mode=$('#mode'), provider=$('#byokProvider'), keyInput=$('#byokKey'), modelInput=$('#byokModel');
+const deepOption=mode.querySelector('[value=cloud]');
+deepOption.hidden=deepOption.disabled=true;
 function displayMode(){
-  const cloud=cloudMode();
-  $('#notice').textContent=cloud?'Текст будет отправлен в Yandex AI Studio. Возможны списания по тарифу.':'Обработка на устройстве без отправки текста.';
-  $('footer span').innerHTML=icon('lock-keyhole')+(cloud?'Обработка в Yandex AI Studio':'Текст обрабатывается в вашем браузере');
-  $('#model').innerHTML=icon('brain-circuit')+(cloud?'DeepSeek V4.1 Flash':'RuBERT-tiny2');
+  const custom=byokMode()?byok:null;
+  const offline=!cloudMode()||custom?.provider==='ollama';
+  const service=custom?providers[custom.provider].name:'Yandex AI Studio';
+  $('#notice').textContent=offline?(custom?'Генерация на этом компьютере через Ollama.':'Выбор предложений без генерации. Для связного конспекта подключите свою модель.'):`Материал будет передан в ${service}. Проверьте тариф.`;
+  $('footer span').innerHTML=icon('lock-keyhole');
+  $('footer span').append(offline?'Обработка на устройстве':'Обработка в '+service);
+  $('#model').innerHTML=icon('brain-circuit');
+  $('#model').append(custom?.model||(offline?'RuBERT-tiny2':'DeepSeek V4.1 Flash'));
 }
-if(location.hostname==='127.0.0.1') {
-  fetch('/api/lecture').then(r=>r.json()).then(({ready})=>{
-    $('#engine').hidden=false;
-    if(ready){
-      if(!$('#lecture').value && !$('#run').disabled) $('#mode').value='cloud';
-      displayMode();
-    } else {
-      $('#mode').options[1].disabled=true;
-      $('#notice').textContent='Для DeepSeek добавьте YANDEX_API_KEY в .env и перезапустите Lectum.';
+function activate(config){
+  byok=config;
+  mode.options[2].textContent=config?config.model+' · '+providers[config.provider].name:'Подключить модель…';
+  mode.value=config?'byok':'local';
+  resume=null;
+  displayMode();
+}
+function configure(){
+  const p=providers[provider.value];
+  keyInput.value='';
+  modelInput.value=p.model;
+  $('#byokHint').textContent=p.note;
+  $('#byokHost').textContent=new URL(p.endpoint).host;
+  $('#getKey').href=p.link;
+  const offline=provider.value==='ollama';
+  $('#getKey').textContent=offline?'Скачать Ollama':'Получить ключ';
+  keyInput.parentElement.hidden=offline;
+  $('#saveByok').disabled=!localServer && ['glm','ollama'].includes(provider.value);
+  keyInput.disabled=$('#saveByok').disabled;
+  $('#byokStatus').textContent=$('#saveByok').disabled?'Этот вариант доступен через Запуск.cmd.':'';
+}
+provider.onchange=configure;
+configure();
+displayMode();
+$('#saveByok').onclick=()=>{
+  const config={provider:provider.value,model:modelInput.value.trim(),key:keyInput.value.trim()};
+  if(!validConfig(config)||config.key===config.model){
+    $('#byokStatus').textContent=config.provider==='ollama'?'Выберите qwen3:4b, qwen3:8b или qwen3:1.7b.':'Введите идентификатор модели и API-ключ без пробелов.';return;
+  }
+  activate(config);keyInput.value='';
+  $('#byokStatus').textContent='Выбрана модель '+config.model+'. Подключение проверится при создании конспекта.';
+  navigate('home');showToast('Выбрана модель '+config.model);
+};
+$('#clearByok').onclick=()=>{keyInput.value='';activate(null);$('#byokStatus').textContent='Подключение удалено.';};
+mode.onchange=()=>{
+  if(byokMode()&&!byok){mode.value='local';navigate('settings');provider.focus();}
+  displayMode();resume=null;
+};
+if(localServer){
+  fetch('/api/lecture').then(r=>r.json()).then(({ready,ollama})=>{
+    deepOption.hidden=deepOption.disabled=!ready;
+    if(!byok && !$('#lecture').value && !$('#run').disabled && mode.value==='local'){
+      if(ollama)activate({provider:'ollama',model:ollama,key:''});
+      else if(ready) mode.value='cloud';
     }
+    displayMode();
   }).catch(()=>{});
 }
-$('#mode').onchange=()=>{displayMode();reset();};
+
 async function analyze(){
   const text=$('#lecture').value.trim();
   if (!text) { setError('Добавьте текст лекции или нажмите «Пример».'); return; }
   if ($('#lecture').value.length>maxChars) { setError(`Текст превышает ${limit} символов. Разделите лекцию на части.`); return; }
-  const job=cloudMode()?(resume?.text===text && resume.level===level ? resume : {text,level,parts:lectureParts(text),outputs:[]}):null;
+  const config=byokMode()?byok:null;
+  if(byokMode()&&!config){navigate('settings');return;}
+  const modelName=config?config.model+' · '+providers[config.provider].name:'DeepSeek V4.1 Flash · Yandex AI Studio';
+  const offline=config?.provider==='ollama';
+  const job=cloudMode()?(resume?.text===text && resume.level===level && resume.modelName===modelName ? resume : {text,level,modelName,parts:lectureParts(text,offline?6500:12000),outputs:[]}):null;
   if(job){
     const remaining=job.parts.length-job.outputs.length+Number(job.parts.length>1)+1;
-    const start=job.outputs.length?`Продолжить с части ${job.outputs.length+1}? Готовые части сохранены.`:'Отправить текст в Yandex AI Studio для DeepSeek?';
-    if(!confirm(`${start} Запросов — ${remaining}, включая тест и карточки. Возможны списания по вашему тарифу.`)) return;
+    const start=job.outputs.length?`Продолжить с части ${job.outputs.length+1}? Готовые части сохранены.`:'Создать конспект?';
+    if(!confirm(`${start} ${modelName}. ${offline?'Лекция обрабатывается на компьютере.':'Текст передаётся провайдеру. Возможны списания по тарифу.'} Запросов — ${remaining}, включая тест и карточки.`)) return;
   }
   setError(''); lock(true); setBusy('Подготавливаем нейросеть…');
   $('#cancel').hidden=false;
@@ -284,12 +336,16 @@ async function analyze(){
     const {parts,outputs}=job;
     controller=new AbortController();
     const {signal}=controller;
+    async function ask(payload){
+      if(config&&!localServer)return generate(config,{level,...payload},signal);
+      const response=await fetch('/api/lecture',{method:'POST',signal,redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({level,...payload,config})});
+      return response.json();
+    }
     try {
       while(outputs.length<parts.length){
         const part=parts[outputs.length];
-        setBusy(`DeepSeek готовит конспект · часть ${outputs.length+1} из ${parts.length}`);
-        const response=await fetch('/api/lecture',{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({level,text:part})});
-        const data=await response.json();
+        setBusy(`${modelName} готовит конспект · часть ${outputs.length+1} из ${parts.length}`);
+        const data=await ask({text:part});
         if(data.error){
           const index=outputs.length;
           const smaller=data.split && part.length>2400 ? lectureParts(part,Math.ceil(part.length*.58)).filter(s=>s.trim()) : [];
@@ -304,11 +360,10 @@ async function analyze(){
       const combined=combine(outputs);
       if(outputs.length>1){
         setBusy('Объединяем темы лекции в общий обзор…');
-        const budget=Math.floor(40000/outputs.length)-2;
+        const budget=Math.floor((offline?7000:40000)/outputs.length)-2;
         const notes=outputs.map(p=>p.overview.slice(0,budget)).join('\n\n');
         try {
-          const response=await fetch('/api/lecture',{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({level,text:notes,synthesis:true})});
-          const data=await response.json();
+          const data=await ask({text:notes,synthesis:true});
           if(!data.part) throw Error();
           combined.summary=[data.part.overview];
         } catch {
@@ -318,16 +373,17 @@ async function analyze(){
       }
       resume=null;
       result=combined;
-      setBusy('DeepSeek составляет тест и карточки…');
+      combined.modelName=modelName;
+      setBusy(`${modelName} составляет тест и карточки…`);
       try {
-        const response=await fetch('/api/lecture',{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({level,text:studySource(result),study:countQuestions()})});
-        const data=await response.json();
-        if(!data.study) throw Error();
+        const data=await ask({text:studySource(result,offline?7000:37500),study:countQuestions()});
+        if(!data.study) throw Error(data.error||'');
         combined.study=data.study;
-      } catch {
+        combined.study.modelName=modelName;
+      } catch(error) {
         if(signal.aborted)return;
         combined.study=localStudy(combined,text,countQuestions());
-        setError('Не удалось получить задания от DeepSeek. Конспект готов, упражнения составлены локально.');
+        setError((error.message||'Не удалось получить задания от модели.')+' Конспект готов, упражнения составлены локально.');
       }
       tab(0); lock(false); saveHistory();
     } catch {if(!signal.aborted) {failed('Связь прервалась. Нажмите «Создать конспект», чтобы продолжить.');showDraft(job);}}

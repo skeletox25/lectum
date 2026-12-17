@@ -51,7 +51,7 @@
             <button aria-pressed="false">Краткий</button><button aria-pressed="true">Средний</button><button aria-pressed="false">Подробный</button>
           </div>
         </div>
-        <div id="engine" hidden><label>Модель <select id="mode"><option value="local">RuBERT · локально</option><option value="cloud">DeepSeek · Yandex AI Studio</option></select></label><small id="notice"></small></div>
+        <div id="engine"><label>Модель <select id="mode"><option value="local">RuBERT · локально</option><option value="cloud" disabled hidden>DeepSeek · Yandex AI Studio</option><option value="byok">Подключить модель…</option></select></label><small id="notice"></small></div>
         <button id="run" class="primary"><i data-icon="sparkles"></i>Создать конспект</button>
         <p id="error" role="alert" hidden></p>
       </section>
@@ -82,7 +82,15 @@
       <label>Тёмная тема<input type="checkbox" id="darkSetting"></label>
       <label>Уменьшить движение<input type="checkbox" id="quiet"></label>
       <label>Вопросов в новом тесте<select id="quizSize"><option>10</option><option>15</option><option>20</option></select></label>
-      <p>Изменения применятся при создании следующего конспекта. В режиме DeepSeek один дополнительный запрос создаёт тест и карточки. В режиме RuBERT задания составляются на устройстве.</p>
+      <h3>Своя нейросеть (BYOK)</h3>
+      <p>Ключ действует до перезагрузки страницы. На GitHub Pages запрос идёт прямо провайдеру. При запуске через Запуск.cmd он проходит через локальный сервер компьютера.</p>
+      <label>Провайдер<select id="byokProvider"><option value="gemini">Gemini Flash</option><option value="glm">GLM Flash</option><option value="groq">GPT-OSS 120B · Groq</option><option value="qwen">Qwen Flash</option><option value="ollama">Qwen3 · Ollama локально</option></select></label>
+      <div class="providerInfo"><b id="byokHost"></b><p id="byokHint"></p><a id="getKey" target="_blank" rel="noopener noreferrer">Получить ключ</a></div>
+      <label>Модель<input id="byokModel" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+      <label>API-ключ<input id="byokKey" type="password" autocomplete="off" placeholder="Вставьте ключ"></label>
+      <p role="status" id="byokStatus"></p>
+      <button id="saveByok" class="primary">Использовать модель</button>
+      <button id="clearByok">Удалить ключ и отключить модель</button>
     </section></div>
     <footer><span><i data-icon="lock-keyhole"></i>Текст обрабатывается в вашем браузере</span><button id="model"><i data-icon="brain-circuit"></i>RuBERT-tiny2</button></footer>
   </main>
