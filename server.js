@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { complete } from './deepseek.js';
+import { generate,validConfig } from './docs/byok.js';
 
 try { process.loadEnvFile(fileURLToPath(new URL('./.env',import.meta.url))); }
 catch(error) { if(error.code!=='ENOENT') throw error; }
@@ -14,9 +15,16 @@ async function cloud(req,res) {
   const send=data=>res.end(JSON.stringify(data));
   const host=`127.0.0.1:${req.socket.localPort}`;
   if(req.headers.host!==host) return res.writeHead(403).end();
-  if(req.method==='GET') return send({ready:Boolean(key && folder)});
+  if(req.method==='GET') {
+    let ollama;
+    try {
+      const response=await fetch('http://127.0.0.1:11434/api/tags',{redirect:'error',signal:AbortSignal.timeout(900)});
+      const names=(await response.json()).models.map(m=>m.name);
+      ollama=['qwen3:4b','qwen3:8b','qwen3:1.7b'].find(model=>names.includes(model));
+    } catch {}
+    return send({ready:Boolean(key && folder),ollama});
+  }
   if(req.method!=='POST'||req.headers.origin!==`http://${host}`||req.headers['content-type']!=='application/json') return res.writeHead(403).end();
-  if(!key || !folder) return send({error:'Заполните .env и перезапустите Lectum.'});
   const cancel=new AbortController();
   res.on('close',()=>cancel.abort());
   try {
@@ -26,11 +34,16 @@ async function cloud(req,res) {
       body+=chunk;
       if(body.length>300000) return res.writeHead(413).end();
     }
-    const {text,level,synthesis,study=0}=JSON.parse(body);
+    const {text,level,synthesis,study=0,config}=JSON.parse(body);
     if(![0,10,15,20].includes(study)) return res.writeHead(400).end();
     if(typeof text!=='string'||!text.trim()||text.length>40000||![0,1,2].includes(level)) return res.writeHead(400).end();
+    if(config!=null){
+      if(!validConfig(config)) return res.writeHead(400).end();
+      return send(await generate(config,{text,level,synthesis:synthesis===true,study},cancel.signal));
+    }
+    if(!key || !folder) return send({error:'Заполните .env и перезапустите Lectum.'});
     send(await complete(key,folder,text,level,cancel.signal,fetch,synthesis===true,study));
-  } catch {send({error:'Нет ответа от Yandex AI Studio. Проверьте интернет и повторите позже.'});}
+  } catch {send({error:'Не удалось получить ответ от модели. Проверьте подключение.'});}
 }
 
 const types = { '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.css':'text/css', '.svg':'image/svg+xml', '.woff2':'font/woff2', '.wasm':'application/wasm', '.txt':'text/plain' };

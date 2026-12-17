@@ -71,3 +71,8 @@ dialog:not([open]){opacity:0;transform:scale(.96)}dialog:not([open])::backdrop{o
 @media(prefers-reduced-motion:reduce){:root *,:root *::backdrop{transition-property:opacity!important;transition-duration:150ms!important;animation:none!important}}
 .quiet *,.quiet *::backdrop{transition-property:opacity!important;transition-duration:150ms!important;animation:none!important}
 .keyboard *,.keyboard *::backdrop{transition:none!important}
+#settings input:not([type=checkbox]){width:min(65%,370px);padding:11px;border:1px solid var(--line);border-radius:9px;background:var(--pale);color:var(--ink);font:inherit}
+.providerInfo{background:var(--pale);padding:16px;border-radius:12px;font-size:14px}
+.providerInfo p{margin:7px 0}.providerInfo a,#byokStatus{color:var(--green)}
+#byokStatus:empty{display:none}
+#model{overflow-wrap:anywhere;min-width:0}

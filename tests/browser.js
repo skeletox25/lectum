@@ -208,6 +208,40 @@ try {
   assert.equal(sent[0]+sent.slice(2).join(''),source);
   assert.match(await text('#content'),/Общий обзор лекции/);
   assert.deepEqual(errors,[]);
+  // Emulate a static Pages origin without /api/lecture. All requests are intercepted.
+  const web=await browser.newPage();
+  const calls=[];
+  await web.route('**/*',async route=>{
+    const req=route.request(), url=new URL(req.url());
+    if(url.origin==='https://lectum.test' && url.pathname.startsWith('/lectum/')) {
+      const r=await fetch(base+url.pathname.slice(8));
+      return route.fulfill({body:Buffer.from(await r.arrayBuffer()),contentType:r.headers.get('content-type'),status:r.status});
+    }
+    if(url.hostname!=='generativelanguage.googleapis.com')return route.abort();
+    calls.push([req.headers().authorization,req.postDataJSON().model]);
+    const content=JSON.stringify(calls.length===4?study:part);
+    return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{choices:[{message:{content}}]}});
+  });
+  web.setDefaultTimeout(7000);
+  await web.goto('https://lectum.test/lectum/');
+  await web.click('#sidebar [data-page=settings]');
+  await web.fill('#byokKey','mock-only');
+  await web.selectOption('#byokProvider','qwen');
+  assert.equal(await web.inputValue('#byokKey'),'');
+  await web.selectOption('#byokProvider','gemini');
+  await web.fill('#byokKey','mock-only');
+  await web.click('#saveByok');
+  await web.fill('#lecture',source);
+  web.once('dialog',d=>d.accept());
+  await web.click('#run');
+  await web.waitForSelector('#meta:visible');
+  assert.match(await web.innerText('#meta'),/gemini/);
+  assert.equal(calls.length,4);
+  assert.ok(calls.every(([auth,model])=>auth==='Bearer mock-only'&&model==='gemini-3.8-flash'));
+  assert.ok(!await web.evaluate(()=>JSON.stringify([sessionStorage,localStorage]).includes('mock-only')));
+  await web.reload();
+  assert.equal(await web.inputValue('#mode'),'local');
+  assert.equal(await web.inputValue('#byokKey'),'');
   console.log('Browser tests passed');
 } finally {
   server.close();
